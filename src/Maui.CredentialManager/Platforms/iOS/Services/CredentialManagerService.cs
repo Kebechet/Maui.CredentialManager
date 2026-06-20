@@ -49,12 +49,6 @@ public partial class CredentialManagerService
     public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
         CancellationToken cancellationToken)
     {
-        return await GetPasswordCredential(new GetPasswordCredentialOptionsDto(), cancellationToken);
-    }
-
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
-        GetPasswordCredentialOptionsDto getPasswordCredentialOptionsDto, CancellationToken cancellationToken)
-    {
         try
         {
             var authorization = await _credentialManagerIosService.PerformPasswordRequest();
@@ -74,10 +68,7 @@ public partial class CredentialManagerService
                 };
             }
 
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                ErrorMessage = "No password credential found"
-            };
+            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "No password credential found" };
         }
         catch (Exception e)
         {

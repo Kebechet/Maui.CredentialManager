@@ -49,32 +49,8 @@ public partial class CredentialManagerService
 
     public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(CancellationToken cancellationToken)
     {
-        return await GetPasswordCredential(new GetPasswordCredentialOptionsDto(), cancellationToken);
-    }
-
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(GetPasswordCredentialOptionsDto getPasswordCredentialOptionsDto, CancellationToken cancellationToken)
-    {
-        var passwordOption = new GetPasswordOption();
-
-        var requestBuilder = new GetCredentialRequest.Builder()
-            .AddCredentialOption(passwordOption);
-
-        if (!string.IsNullOrEmpty(_options.GoogleServerClientId))
-        {
-            var googleIdOption = new GetGoogleIdOption.Builder()
-               .SetFilterByAuthorizedAccounts(getPasswordCredentialOptionsDto.OnlyAuthorizedAccounts)
-               .SetServerClientId(_options.GoogleServerClientId)
-               .SetNonce(Guid.NewGuid().ToString())
-               .SetAutoSelectEnabled(getPasswordCredentialOptionsDto.IsCredentialAutoSelectEnabled)
-               .SetRequestVerifiedPhoneNumber(getPasswordCredentialOptionsDto.RequestVerifiedPhoneNumber)
-               .Build();
-
-            requestBuilder.AddCredentialOption(googleIdOption);
-        }
-
-        var getCredentialRequest = requestBuilder
-            .SetPreferIdentityDocUi(getPasswordCredentialOptionsDto.PreferIdentityDocUi)
-            .SetPreferImmediatelyAvailableCredentials(getPasswordCredentialOptionsDto.PreferImmediatelyAvailableCredentials)
+        var getCredentialRequest = new GetCredentialRequest.Builder()
+            .AddCredentialOption(new GetPasswordOption())
             .Build();
 
         return await ProcessGetCredentialRequest(getCredentialRequest, cancellationToken);

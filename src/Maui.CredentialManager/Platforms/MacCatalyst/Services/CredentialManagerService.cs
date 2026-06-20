@@ -29,15 +29,6 @@ public partial class CredentialManagerService
         };
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
-        GetPasswordCredentialOptionsDto getPasswordCredentialOptionsDto, CancellationToken cancellationToken)
-    {
-        return new CredentialManagerResultDto<CredentialDto>
-        {
-            ErrorMessage = "Credential management is not supported on macOS"
-        };
-    }
-
     public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
         SsoProvider provider, CancellationToken cancellationToken)
     {
