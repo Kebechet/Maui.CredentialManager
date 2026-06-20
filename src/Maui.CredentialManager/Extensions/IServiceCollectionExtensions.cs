@@ -20,7 +20,8 @@ public static class IServiceCollectionExtensions
         services.AddSingleton(options);
 
 #if ANDROID
-        services.AddScoped<CredentialManagerAndroidService>();
+        services.AddScoped<CredentialManagerAndroidService>(provider =>
+            new CredentialManagerAndroidService(provider.GetRequiredService<CredentialManagerOptions>()));
         services.AddScoped<ICredentialManagerService>(provider =>
         {
             var androidService = provider.GetRequiredService<CredentialManagerAndroidService>();
