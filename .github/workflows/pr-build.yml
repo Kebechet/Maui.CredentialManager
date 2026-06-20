@@ -1,0 +1,72 @@
+name: PR Build
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+  DOTNET_SDK_VERSION: 10.0.101
+  BUILD_CONFIGURATION: Release
+
+  PROJECT_PATH: src/Maui.CredentialManager/Maui.CredentialManager.csproj
+  TEST_PROJECT_PATH: tests/Maui.CredentialManagers.Tests/Maui.CredentialManagers.Tests.csproj
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ -f "${{ env.TEST_PROJECT_PATH }}" ]; then
+            dotnet test "${{ env.TEST_PROJECT_PATH }}" --configuration ${{ env.BUILD_CONFIGURATION }}
+          else
+            echo "No test project at ${{ env.TEST_PROJECT_PATH }} yet — skipping. Wire up the test project to enable this job."
+          fi
+
+  build:
+    name: Build
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'microsoft'
+          java-version: '17'
+
+      - name: Create global.json to specify .NET version
+        run: |
+          echo '{"sdk":{"version":"${{ env.DOTNET_SDK_VERSION }}"}}' > ${{ github.workspace }}/global.json
+
+      - name: Setup .NET Core SDK ${{ env.DOTNET_SDK_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install MAUI workloads
+        run: dotnet workload install maui-android maui-ios maui-maccatalyst maui-windows --ignore-failed-sources --version ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Restore NuGet packages
+        run: dotnet restore ${{ env.PROJECT_PATH }} --ignore-failed-sources
+
+      - name: Build MAUI Library
+        run: >
+          dotnet build ${{ env.PROJECT_PATH }}
+          -c ${{ env.BUILD_CONFIGURATION }}
+          --no-restore

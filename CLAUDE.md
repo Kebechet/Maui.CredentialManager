@@ -31,11 +31,19 @@ dotnet pack src/Maui.CredentialManager/Maui.CredentialManager.csproj --configura
 dotnet workload install maui
 ```
 
-CI (`.github/workflows/build.yml`) runs on `macos-latest` because iOS/MacCatalyst TFMs require macOS. Building all TFMs locally on Windows skips the Apple targets. **Publishing** is manual (`workflow_dispatch` on `publish.yml`); it reads `<Version>` from the csproj, pushes to NuGet + GitHub Packages, and creates a GitHub release `v<version>`. Bump `<Version>` in `Maui.CredentialManager.csproj` to release.
+### CI/CD (`.github/workflows/`)
+
+Three workflows, modelled on the other Kebechet NuGet libraries (`Maui.Health`, `Maui.MicrosoftClarity`):
+
+- **`pr-build.yml`** — on every PR to `main` (and `workflow_dispatch`): a `test` job (ubuntu) and a `build` job (`windows-latest`, installs `maui-android/-ios/-maccatalyst/-windows`, builds the csproj across all TFMs). The library compiles all TFMs — including `net10.0-ios`/`-maccatalyst` — on Windows because a library build doesn't need the native link step, so the windows build job is the iOS/MacCatalyst verification gate.
+- **`release-please.yml`** — on push to `main`: [release-please](https://github.com/googleapis/release-please) reads Conventional Commits and maintains a release PR. Merging it bumps `<Version>` in `Maui.CredentialManager.csproj` (via the `<!-- x-release-please-version -->` marker), updates `CHANGELOG.md`, tags `v<version>`, and creates the GitHub release. Config: `release-please-config.json` + `.release-please-manifest.json`.
+- **`publish.yml`** — manual (`workflow_dispatch`) only: builds, packs, and pushes to NuGet + GitHub Packages. It does **not** create a GitHub release (release-please owns that). Run it after the release PR merges. NuGet authenticates through trusted publishing (`NuGet/login`, no API key secret); the nuget.org policy is bound to the file name `publish.yml`, so renaming the file stops publishing until the policy is updated.
+
+**Commit messages must follow Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`, `ci:`, `build:`, `perf:`, `deps:`) — release-please derives the version bump and changelog from them.
 
 ### Tests
 
-The build workflow runs `dotnet test` and collects coverage, but `tests/Maui.CredentialManagers.Tests` currently has no source files and is not referenced by `src/Maui.CredentialManager.slnx`, so no tests actually execute yet. If you add tests, wire the test project into the solution.
+`tests/Maui.CredentialManagers.Tests` has no source files yet and isn't in `src/Maui.CredentialManager.slnx`. The `pr-build.yml` `test` job skips gracefully until a project exists at `tests/Maui.CredentialManagers.Tests/Maui.CredentialManagers.Tests.csproj`; create it there to auto-enable the job.
 
 ## Architecture
 
