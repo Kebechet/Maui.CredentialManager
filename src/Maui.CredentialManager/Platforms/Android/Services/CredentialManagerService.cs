@@ -1,5 +1,4 @@
 using AndroidX.Credentials;
-using AndroidX.Credentials.Exceptions;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;

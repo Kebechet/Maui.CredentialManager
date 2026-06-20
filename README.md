@@ -77,8 +77,7 @@ platform guard. These return native iOS/Android types:
 #endif
 ```
 
-Both the concrete service and `ICredentialManagerService` resolve to the same scoped instance's
-dependencies.
+The wrapper (`ICredentialManagerService`) resolves and delegates to the same scoped concrete-service instance, so injecting either gives you one shared instance per scope.
 
 ## Supported Platforms
 
