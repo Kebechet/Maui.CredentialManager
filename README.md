@@ -57,6 +57,29 @@ var ssoResult = await CredentialManagerService.ContinueWithSso(
 await CredentialManagerService.ClearCredentialState(cancellationToken);
 ```
 
+### Accessing platform-specific features
+
+`ICredentialManagerService` is the portable wrapper — it exposes only the cross-platform subset
+(save/get password, SSO, clear state) and returns DTOs. For the full native surface — Android
+account filtering, prepare/settings intent, passkeys; iOS Apple-ID credential state, system
+password picker, Keychain access, passkeys — inject the fully platform-dependent service inside a
+platform guard. These return native iOS/Android types:
+
+```csharp
+#if ANDROID
+@inject CredentialManagerAndroidService CredentialManager
+// CreatePasskeyAsync(requestJson, ct), GetPasskeyAsync(...), SignInWithGoogleAsync(ct),
+// GetCredentialAsync(options, ct), PrepareGetCredentialAsync(...), CreateSettingsPendingIntent(), ...
+#elif IOS
+@inject CredentialManagerIosService CredentialManager
+// GetAppleIdCredentialStateAsync(userId), PerformPasswordRequestAsync(ct) (system picker),
+// CreatePasskeyAsync(rpId, challenge, userId, name, ct), GetPasskeyAsync(...), StorePassword(...), ...
+#endif
+```
+
+Both the concrete service and `ICredentialManagerService` resolve to the same scoped instance's
+dependencies.
+
 ## Supported Platforms
 
 | Feature | Android | iOS |

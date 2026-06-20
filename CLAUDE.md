@@ -39,21 +39,22 @@ The build workflow runs `dotnet test` and collects coverage, but `tests/Maui.Cre
 
 ## Architecture
 
-### Partial-class-per-platform pattern
+### Partial-class-per-platform pattern: wrapper vs. platform services
 
-`CredentialManagerService` is a single `partial class` whose implementation is split across files, with the MAUI build system compiling only the one matching the current TFM:
+The library uses two distinct layers:
 
-- `Services/CredentialManagerService.cs` — shared partial: holds `_options` field and declares the `partial` method signatures.
-- `Services/ICredentialManagerService.cs` — the public contract consumers depend on. XML docs here are the source of truth for per-platform behavior.
-- `Platforms/Android/Services/CredentialManagerService.cs` — Android impl + Android-only constructor.
-- `Platforms/iOS/Services/CredentialManagerService.cs` — iOS impl + iOS-only constructor.
-- `Platforms/MacCatalyst/Services/CredentialManagerService.cs` and `Platforms/Windows/Services/CredentialManagerService.cs` — stub impls + options-only constructor.
+**Wrapper layer (platform-independent):**
+- `CredentialManagerService` — `partial class : ICredentialManagerService`. The platform-independent wrapper exposing only the cross-platform subset. Each platform partial (`Platforms/{Android,iOS,MacCatalyst,Windows}/Services/CredentialManagerService.cs`) maps native results → DTOs. Constructor signature: `(CredentialManager{Android,Ios}Service platformService, CredentialManagerOptions options)` on iOS/Android; options-only on unsupported platforms.
+- `ICredentialManagerService` — the intersection contract. Declares save/get password, SSO, clear state. XML docs here document per-platform behavior and semantic divergences (iOS `GetPasswordCredential` = Keychain-direct access, not password manager picker; `ClearCredentialState` differs semantically between platforms).
 
-Because each platform file defines its own constructor, `IServiceCollectionExtensions.AddCredentialManagerService` uses `#if ANDROID / #elif IOS / #else` to construct the right one. **If you add or change a public method, you must update all five platform files plus the interface** or the build breaks on at least one TFM.
+**Platform service layer (fully platform-dependent, native returns):**
+- `CredentialManagerAndroidService` (`Platforms/Android/Services/CredentialManagerAndroidService.cs`) — wraps `AndroidX.Credentials.CredentialManager`. Exposes the full native surface: `CreatePasskeyAsync`, `GetPasskeyAsync`, `SignInWithGoogleAsync`, `GetCredentialAsync` (with account filtering), `PrepareGetCredentialAsync`, `CreateSettingsPendingIntent`, etc. Returns native types (`GetCredentialResponse`, etc.).
+- `CredentialManagerIosService` (`Platforms/iOS/Services/CredentialManagerIosService.cs`) — wraps Keychain + ASAuthorization. Exposes the full native surface: `CreatePasskeyAsync`, `GetPasskeyAsync`, `GetAppleIdCredentialStateAsync`, `PerformPasswordRequestAsync` (system picker), `StorePassword`, etc. Returns native types.
 
-The platform `CredentialManagerService` orchestrates and shapes results; the actual native calls live in lower-level services it depends on:
-- `Platforms/Android/Services/CredentialManagerAndroidService.cs` — wraps `AndroidX.Credentials.CredentialManager`.
-- `Platforms/iOS/Services/CredentialManagerIosService.cs` — Keychain (`SecKeyChain`) + ASAuthorization bridge.
+Injected directly inside `#if ANDROID / #elif IOS` guards as the escape hatch for full native feature access.
+
+**DTO mapping:**
+The wrapper consumes the platform services and maps their native results to DTOs (e.g., `CredentialManagerAndroidService.GetCredentialAsync` → wrapper's `GetPasswordCredential`).
 
 ### Result pattern — methods don't throw
 
