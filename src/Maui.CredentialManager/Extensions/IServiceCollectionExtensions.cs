@@ -29,7 +29,8 @@ public static class IServiceCollectionExtensions
             return new CredentialManagerService(androidService, opts);
         });
 #elif IOS
-        services.AddScoped<CredentialManagerIosService>();
+        services.AddScoped<CredentialManagerIosService>(provider =>
+            new CredentialManagerIosService(provider.GetRequiredService<CredentialManagerOptions>()));
         services.AddScoped<ICredentialManagerService>(provider =>
         {
             var iosService = provider.GetRequiredService<CredentialManagerIosService>();

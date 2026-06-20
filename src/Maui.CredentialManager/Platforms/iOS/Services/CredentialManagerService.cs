@@ -3,39 +3,32 @@ using Foundation;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.iOS.Services;
+using Security;
 
 namespace Maui.CredentialManager.Services;
 
 public partial class CredentialManagerService
 {
-    private readonly CredentialManagerIosService _credentialManagerIosService;
+    private readonly CredentialManagerIosService _iosService;
 
-    public CredentialManagerService(CredentialManagerIosService credentialManagerIosService, CredentialManagerOptions options)
+    public CredentialManagerService(CredentialManagerIosService iosService, CredentialManagerOptions options)
     {
-        _credentialManagerIosService = credentialManagerIosService;
+        _iosService = iosService;
         _options = options;
     }
+
+    private string KeychainServer =>
+        _options.Ios.KeychainServer ?? NSBundle.MainBundle.BundleIdentifier ?? "default";
 
     public async partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
         PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
     {
         try
         {
-            var keychainServer = _options.Ios.KeychainServer
-                ?? NSBundle.MainBundle.BundleIdentifier
-                ?? "default";
-
-            var status = _credentialManagerIosService.StorePassword(
-                keychainServer,
-                passwordCredential.Id,
-                passwordCredential.Password);
-
-            if (status != Security.SecStatusCode.Success)
+            var status = _iosService.StorePassword(KeychainServer, passwordCredential.Id, passwordCredential.Password);
+            if (status != SecStatusCode.Success)
             {
-                return new CredentialManagerResultDto<bool>
-                {
-                    ErrorMessage = $"Failed to store password in Keychain: {status}"
-                };
+                return new CredentialManagerResultDto<bool> { ErrorMessage = $"Failed to store password in Keychain: {status}" };
             }
 
             return new CredentialManagerResultDto<bool> { Data = true };
@@ -46,105 +39,28 @@ public partial class CredentialManagerService
         }
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
-        CancellationToken cancellationToken)
+    // Semantic fix: portable getter reads the app's own Keychain entry (no Associated Domains
+    // entitlement). The system saved-password picker is on CredentialManagerIosService.
+    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(CancellationToken cancellationToken)
     {
         try
         {
-            var authorization = await _credentialManagerIosService.PerformPasswordRequest();
-
-            if (authorization.GetCredential<ASPasswordCredential>() is { } passwordCredential)
+            var credential = _iosService.RetrievePassword(KeychainServer);
+            if (credential is null)
             {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    Data = new CredentialDto
-                    {
-                        PasswordCredential = new PasswordCredentialDto
-                        {
-                            Id = passwordCredential.User,
-                            Password = passwordCredential.Password
-                        }
-                    }
-                };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "No password credential found" };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
-    }
-
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
-        SsoProvider provider, CancellationToken cancellationToken)
-    {
-        var resolvedProvider = provider == SsoProvider.PlatformDefault
-            ? SsoProvider.Apple
-            : provider;
-
-        return resolvedProvider switch
-        {
-            SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
-            {
-                SsoAuthMethod.Browser => await HandleAppleSignInBrowser(cancellationToken),
-                _ => await HandleAppleSignIn(cancellationToken)
-            },
-            SsoProvider.Google => await HandleGoogleSignIn(cancellationToken),
-            _ => new CredentialManagerResultDto<CredentialDto>
-            {
-                ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"
-            }
-        };
-    }
-
-    public async partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            _credentialManagerIosService.RemovePasswords();
-            return new CredentialManagerResultDto<bool> { Data = true };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
-        }
-    }
-
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignIn(
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var authorization = await _credentialManagerIosService.PerformAppleSignIn();
-
-            if (authorization.GetCredential<ASAuthorizationAppleIdCredential>() is { } appleCredential)
-            {
-                var idToken = appleCredential.IdentityToken is not null
-                    ? Foundation.NSString.FromData(appleCredential.IdentityToken, Foundation.NSStringEncoding.UTF8)?.ToString()
-                    : null;
-
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    Data = new CredentialDto
-                    {
-                        AppleIdCredential = new AppleIdCredentialDto
-                        {
-                            UserId = appleCredential.User,
-                            IdToken = idToken ?? "",
-                            Email = appleCredential.Email,
-                            GivenName = appleCredential.FullName?.GivenName,
-                            FamilyName = appleCredential.FullName?.FamilyName,
-                            RealUserStatus = appleCredential.RealUserStatus.ToString()
-                        }
-                    }
-                };
+                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "No password credential found" };
             }
 
             return new CredentialManagerResultDto<CredentialDto>
             {
-                ErrorMessage = "Apple Sign-In did not return a valid credential"
+                Data = new CredentialDto
+                {
+                    PasswordCredential = new PasswordCredentialDto
+                    {
+                        Id = credential.Value.Account,
+                        Password = credential.Value.Password
+                    }
+                }
             };
         }
         catch (Exception e)
@@ -153,8 +69,77 @@ public partial class CredentialManagerService
         }
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignInBrowser(
-        CancellationToken cancellationToken)
+    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(SsoProvider provider, CancellationToken cancellationToken)
+    {
+        var resolvedProvider = provider == SsoProvider.PlatformDefault ? SsoProvider.Apple : provider;
+
+        return resolvedProvider switch
+        {
+            SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
+            {
+                SsoAuthMethod.Browser => await HandleAppleSignInBrowser(cancellationToken),
+                _ => await HandleAppleSignInNative(cancellationToken)
+            },
+            SsoProvider.Google => await HandleGoogleSignInBrowser(cancellationToken),
+            _ => new CredentialManagerResultDto<CredentialDto>
+            {
+                ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"
+            }
+        };
+    }
+
+    // Semantic note: iOS has no provider-state reset equivalent to Android's clearCredentialState,
+    // so this deletes the app's stored Keychain passwords.
+    public async partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
+    {
+        try
+        {
+            _iosService.RemovePasswords();
+            return new CredentialManagerResultDto<bool> { Data = true };
+        }
+        catch (Exception e)
+        {
+            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
+        }
+    }
+
+    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignInNative(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var appleCredential = await _iosService.PerformAppleSignInAsync(cancellationToken);
+            if (appleCredential is null)
+            {
+                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Apple Sign-In did not return a valid credential" };
+            }
+
+            var idToken = appleCredential.IdentityToken is not null
+                ? NSString.FromData(appleCredential.IdentityToken, NSStringEncoding.UTF8)?.ToString()
+                : null;
+
+            return new CredentialManagerResultDto<CredentialDto>
+            {
+                Data = new CredentialDto
+                {
+                    AppleIdCredential = new AppleIdCredentialDto
+                    {
+                        UserId = appleCredential.User,
+                        IdToken = idToken ?? "",
+                        Email = appleCredential.Email,
+                        GivenName = appleCredential.FullName?.GivenName,
+                        FamilyName = appleCredential.FullName?.FamilyName,
+                        RealUserStatus = appleCredential.RealUserStatus.ToString()
+                    }
+                }
+            };
+        }
+        catch (Exception e)
+        {
+            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
+        }
+    }
+
+    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignInBrowser(CancellationToken cancellationToken)
     {
         try
         {
@@ -191,10 +176,7 @@ public partial class CredentialManagerService
             var idToken = result.IdToken ?? result.Properties.GetValueOrDefault("id_token");
             if (string.IsNullOrEmpty(idToken))
             {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In did not return a valid token"
-                };
+                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Apple Sign-In did not return a valid token" };
             }
 
             return new CredentialManagerResultDto<CredentialDto>
@@ -216,8 +198,7 @@ public partial class CredentialManagerService
         }
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignIn(
-        CancellationToken cancellationToken)
+    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInBrowser(CancellationToken cancellationToken)
     {
         try
         {
@@ -241,10 +222,7 @@ public partial class CredentialManagerService
             var idToken = result.IdToken ?? result.AccessToken;
             if (string.IsNullOrEmpty(idToken))
             {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Google Sign-In did not return a valid token"
-                };
+                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Google Sign-In did not return a valid token" };
             }
 
             return new CredentialManagerResultDto<CredentialDto>
