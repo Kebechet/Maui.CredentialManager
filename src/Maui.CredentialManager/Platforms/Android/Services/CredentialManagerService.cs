@@ -1,4 +1,5 @@
 using AndroidX.Credentials;
+using AndroidX.Credentials.Exceptions;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;
@@ -32,7 +33,7 @@ public partial class CredentialManagerService
         }
         catch (Exception e)
         {
-            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
+            return new CredentialManagerResultDto<bool> { ErrorMessage = DescribeError(e) };
         }
     }
 
@@ -45,7 +46,7 @@ public partial class CredentialManagerService
         }
         catch (Exception e)
         {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
+            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = DescribeError(e) };
         }
     }
 
@@ -77,7 +78,7 @@ public partial class CredentialManagerService
         }
         catch (Exception e)
         {
-            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
+            return new CredentialManagerResultDto<bool> { ErrorMessage = DescribeError(e) };
         }
     }
 
@@ -98,7 +99,7 @@ public partial class CredentialManagerService
         }
         catch (Exception e)
         {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
+            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = DescribeError(e) };
         }
     }
 
@@ -167,5 +168,27 @@ public partial class CredentialManagerService
         }
 
         return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Unexpected type of credential" };
+    }
+
+    /// <summary>
+    /// androidx credential exceptions often carry no message, which .NET renders as "Exception of type '...' was
+    /// thrown"; their type (for example <c>TYPE_NO_CREDENTIAL</c> or <c>TYPE_USER_CANCELED</c>) says what happened.
+    /// </summary>
+    private static string DescribeError(Exception exception)
+    {
+        return exception switch
+        {
+            GetCredentialException getCredentialException => DescribeCredentialError(getCredentialException.Type, getCredentialException.ErrorMessage),
+            CreateCredentialException createCredentialException => DescribeCredentialError(createCredentialException.Type, createCredentialException.ErrorMessage),
+            ClearCredentialException clearCredentialException => DescribeCredentialError(clearCredentialException.Type, clearCredentialException.ErrorMessage),
+            _ => exception.Message
+        };
+    }
+
+    private static string DescribeCredentialError(string type, string? errorMessage)
+    {
+        return string.IsNullOrEmpty(errorMessage)
+            ? type
+            : $"{type}: {errorMessage}";
     }
 }
