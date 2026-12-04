@@ -2,7 +2,7 @@
 using AndroidX.Credentials;
 using Maui.CredentialManager.Platforms.Android.Callbacks.Base;
 
-namespace SatisFIT.Client.App.Platforms.Android.Services.Test;
+namespace Maui.CredentialManager.Platforms.Android.Callbacks;
 
 internal sealed class CredentialManagerCallback<TResult, TException> : CallbackBase<TResult, TException>, ICredentialManagerCallback
     where TResult : Java.Lang.Object

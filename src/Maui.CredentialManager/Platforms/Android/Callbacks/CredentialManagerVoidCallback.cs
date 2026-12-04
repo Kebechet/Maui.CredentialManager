@@ -4,7 +4,7 @@ using Maui.CredentialManager.Platforms.Android.Callbacks.Base;
 
 namespace Maui.CredentialManager.Platforms.Android.Callbacks;
 
-internal class CredentialManagerVoidCallback<TException> : VoidCallbackBase<TException>, ICredentialManagerCallback
+internal sealed class CredentialManagerVoidCallback<TException> : VoidCallbackBase<TException>, ICredentialManagerCallback
     where TException : Java.Lang.Exception
 {
     public CredentialManagerVoidCallback(CancellationToken cancellationToken) : base(cancellationToken)

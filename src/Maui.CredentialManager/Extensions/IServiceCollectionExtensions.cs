@@ -18,32 +18,12 @@ public static class IServiceCollectionExtensions
         configure(options);
 
         services.AddSingleton(options);
-
 #if ANDROID
-        services.AddScoped<CredentialManagerAndroidService>(provider =>
-            new CredentialManagerAndroidService(provider.GetRequiredService<CredentialManagerOptions>()));
-        services.AddScoped<ICredentialManagerService>(provider =>
-        {
-            var androidService = provider.GetRequiredService<CredentialManagerAndroidService>();
-            var opts = provider.GetRequiredService<CredentialManagerOptions>();
-            return new CredentialManagerService(androidService, opts);
-        });
+        services.AddSingleton<CredentialManagerAndroidService>();
 #elif IOS
-        services.AddScoped<CredentialManagerIosService>(provider =>
-            new CredentialManagerIosService(provider.GetRequiredService<CredentialManagerOptions>()));
-        services.AddScoped<ICredentialManagerService>(provider =>
-        {
-            var iosService = provider.GetRequiredService<CredentialManagerIosService>();
-            var opts = provider.GetRequiredService<CredentialManagerOptions>();
-            return new CredentialManagerService(iosService, opts);
-        });
-#else
-        services.AddScoped<ICredentialManagerService>(provider =>
-        {
-            var opts = provider.GetRequiredService<CredentialManagerOptions>();
-            return new CredentialManagerService(opts);
-        });
+        services.AddSingleton<CredentialManagerIosService>();
 #endif
+        services.AddSingleton<ICredentialManagerService, CredentialManagerService>();
 
         return services;
     }
