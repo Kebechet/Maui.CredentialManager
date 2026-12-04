@@ -1,0 +1,24 @@
+name: release-please
+
+# Watches commits to main and maintains a "release PR" driven by Conventional Commits.
+# When that PR is merged, release-please bumps <Version> in
+# src/Maui.CredentialManager/Maui.CredentialManager.csproj (via the x-release-please-version
+# marker), updates CHANGELOG.md, tags v<version>, and creates the GitHub release.
+# The actual NuGet push is a separate, manual step (publish.yml).
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
