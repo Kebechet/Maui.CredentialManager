@@ -2,7 +2,10 @@
 @using Maui.CredentialManager.Services
 @using Maui.CredentialManager.Models
 @using Maui.CredentialManager.Models.Options
+@using System.Text
+@using System.Text.Json
 @inject ICredentialManagerService CredentialManager
+@inject CredentialManagerOptions CredentialOptions
 
 
 <div class="demo-root">
@@ -49,6 +52,21 @@
                 </div>
             }
         </div>
+        @if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            <div class="field">
+                <label>@(OperatingSystem.IsIOS() ? "Apple sign-in method" : "Google sign-in method")</label>
+            </div>
+            <div class="sso-grid">
+                @foreach (var authMethod in Enum.GetValues<SsoAuthMethod>())
+                {
+                    <div class="sso-option @(SelectedAuthMethod == authMethod ? "active" : "")"
+                         @onclick="() => SelectedAuthMethod = authMethod">
+                        @authMethod
+                    </div>
+                }
+            </div>
+        }
         <button class="btn" disabled="@isLoading" @onclick="ContinueSso">
             @if (isLoading && activeAction == "sso") { <span class="spinner"></span> }
             Continue with SSO
@@ -121,8 +139,24 @@
                         <span class="result-value">@resultCredential.GoogleIdTokenCredential.DisplayName</span>
                     </div>
                     <div class="result-row">
+                        <span class="result-key">givenName</span>
+                        <span class="result-value">@resultCredential.GoogleIdTokenCredential.GivenName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">familyName</span>
+                        <span class="result-value">@resultCredential.GoogleIdTokenCredential.FamilyName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">picture</span>
+                        <span class="result-value">@Truncate(resultCredential.GoogleIdTokenCredential.ProfilePictureUri, 40)</span>
+                    </div>
+                    <div class="result-row">
                         <span class="result-key">idToken</span>
                         <span class="result-value">@Truncate(resultCredential.GoogleIdTokenCredential.IdToken, 40)</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">idToken aud</span>
+                        <span class="result-value">@ReadClaim(resultCredential.GoogleIdTokenCredential.IdToken, "aud")</span>
                     </div>
                 }
 
@@ -141,8 +175,28 @@
                         <span class="result-value">@resultCredential.AppleIdCredential.Email</span>
                     </div>
                     <div class="result-row">
+                        <span class="result-key">givenName</span>
+                        <span class="result-value">@resultCredential.AppleIdCredential.GivenName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">familyName</span>
+                        <span class="result-value">@resultCredential.AppleIdCredential.FamilyName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">realUserStatus</span>
+                        <span class="result-value">@resultCredential.AppleIdCredential.RealUserStatus</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">authorizationCode</span>
+                        <span class="result-value">@Truncate(resultCredential.AppleIdCredential.AuthorizationCode, 40)</span>
+                    </div>
+                    <div class="result-row">
                         <span class="result-key">idToken</span>
                         <span class="result-value">@Truncate(resultCredential.AppleIdCredential.IdToken, 40)</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">idToken aud</span>
+                        <span class="result-value">@ReadClaim(resultCredential.AppleIdCredential.IdToken, "aud")</span>
                     </div>
                 }
 
@@ -173,6 +227,21 @@
     private string activeAction = "";
     private string resultTimestamp = "";
     private CredentialDto? resultCredential;
+
+    private SsoAuthMethod SelectedAuthMethod
+    {
+        get => OperatingSystem.IsIOS() ? CredentialOptions.Ios.AppleAuthMethod : CredentialOptions.Android.GoogleAuthMethod;
+        set
+        {
+            if (OperatingSystem.IsIOS())
+            {
+                CredentialOptions.Ios.AppleAuthMethod = value;
+                return;
+            }
+
+            CredentialOptions.Android.GoogleAuthMethod = value;
+        }
+    }
 
     private async Task SaveCredential()
     {
@@ -278,6 +347,22 @@
 
     private static string MaskPassword(string pwd) =>
         pwd.Length <= 2 ? "**" : pwd[0] + new string('*', pwd.Length - 2) + pwd[^1];
+
+    // Shows which client the token was issued for; a backend must verify the signature before trusting any claim.
+    private static string ReadClaim(string? jwt, string claim)
+    {
+        var parts = jwt?.Split('.');
+        if (parts is null || parts.Length < 2)
+        {
+            return "-";
+        }
+
+        var payload = parts[1].Replace('-', '+').Replace('_', '/');
+        payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+        using var document = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+        var isClaimPresent = document.RootElement.TryGetProperty(claim, out var value);
+        return isClaimPresent ? value.ToString() : "-";
+    }
 
     private static string Truncate(string? value, int max) =>
         string.IsNullOrEmpty(value) ? "-"

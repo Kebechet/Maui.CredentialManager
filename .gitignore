@@ -402,3 +402,6 @@ FodyWeavers.xsd
 
 # Claude Code
 **/.claude/settings.local.json
+
+# Demo app sign-in IDs, see demo/README.md
+demo/DemoApp/DemoConfig.Local.cs
