@@ -8,7 +8,7 @@ using AndroidX.Credentials.Exceptions;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Callbacks;
 using SatisFIT.Client.App.Platforms.Android.Services.Test;
-using Xamarin.GoogleAndroid.Libraries.Identity.GoogleId;
+using Google.Android.Libraries.Identity.GoogleId;
 
 namespace Maui.CredentialManager.Platforms.Android.Services;
 

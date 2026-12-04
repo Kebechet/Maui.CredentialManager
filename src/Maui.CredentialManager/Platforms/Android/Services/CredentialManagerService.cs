@@ -2,7 +2,7 @@ using AndroidX.Credentials;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;
-using Xamarin.GoogleAndroid.Libraries.Identity.GoogleId;
+using Google.Android.Libraries.Identity.GoogleId;
 
 namespace Maui.CredentialManager.Services;
 
