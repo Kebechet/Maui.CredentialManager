@@ -4,6 +4,16 @@ public class AppleIdCredentialDto
 {
     public required string UserId { get; set; }
     public required string IdToken { get; set; }
+
+    /// <summary>
+    /// Short-lived code the backend exchanges for Apple refresh tokens, which it needs to revoke the user's
+    /// authorization when they delete their account.
+    /// </summary>
+    public string? AuthorizationCode { get; set; }
+
+    /// <summary>
+    /// Returned only the first time the user authorizes the app, like <see cref="GivenName"/> and <see cref="FamilyName"/>.
+    /// </summary>
     public string? Email { get; set; }
     public string? GivenName { get; set; }
     public string? FamilyName { get; set; }

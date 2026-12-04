@@ -3,6 +3,7 @@ using Foundation;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.iOS.Services;
+using Maui.CredentialManager.Services.Browser;
 using Security;
 
 namespace Maui.CredentialManager.Services;
@@ -77,10 +78,10 @@ public partial class CredentialManagerService
         {
             SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await HandleAppleSignInBrowser(cancellationToken),
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options)),
                 _ => await HandleAppleSignInNative(cancellationToken)
             },
-            SsoProvider.Google => await HandleGoogleSignInBrowser(cancellationToken),
+            SsoProvider.Google => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, cancellationToken)),
             _ => new CredentialManagerResultDto<CredentialDto>
             {
                 ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"
@@ -125,114 +126,13 @@ public partial class CredentialManagerService
                     {
                         UserId = appleCredential.User,
                         IdToken = idToken ?? "",
+                        AuthorizationCode = appleCredential.AuthorizationCode is not null
+                            ? NSString.FromData(appleCredential.AuthorizationCode, NSStringEncoding.UTF8)?.ToString()
+                            : null,
                         Email = appleCredential.Email,
                         GivenName = appleCredential.FullName?.GivenName,
                         FamilyName = appleCredential.FullName?.FamilyName,
                         RealUserStatus = appleCredential.RealUserStatus.ToString()
-                    }
-                }
-            };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
-    }
-
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignInBrowser(CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(_options.AppleServiceId) ||
-                string.IsNullOrEmpty(_options.AppleRedirectUri) ||
-                string.IsNullOrEmpty(_options.Ios.AppleCallbackScheme))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In via browser on iOS requires AppleServiceId, AppleRedirectUri, and Ios.AppleCallbackScheme to be configured"
-                };
-            }
-
-            var state = Guid.NewGuid().ToString();
-            var nonce = Guid.NewGuid().ToString();
-            var authUrl = $"https://appleid.apple.com/auth/authorize" +
-                          $"?client_id={Uri.EscapeDataString(_options.AppleServiceId)}" +
-                          $"&redirect_uri={Uri.EscapeDataString(_options.AppleRedirectUri)}" +
-                          $"&response_type=code%20id_token&scope=name%20email" +
-                          $"&response_mode=fragment&state={state}&nonce={nonce}";
-
-            var result = await WebAuthenticator.Default.AuthenticateAsync(
-                new Uri(authUrl), new Uri(_options.Ios.AppleCallbackScheme));
-
-            var returnedState = result.Properties.GetValueOrDefault("state");
-            if (returnedState != state)
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In state mismatch — possible CSRF attack"
-                };
-            }
-
-            var idToken = result.IdToken ?? result.Properties.GetValueOrDefault("id_token");
-            if (string.IsNullOrEmpty(idToken))
-            {
-                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Apple Sign-In did not return a valid token" };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    AppleIdCredential = new AppleIdCredentialDto
-                    {
-                        UserId = result.Properties.GetValueOrDefault("user") ?? "",
-                        IdToken = idToken,
-                        Email = result.Properties.GetValueOrDefault("email")
-                    }
-                }
-            };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
-    }
-
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInBrowser(CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(_options.Ios.GoogleClientId) || string.IsNullOrEmpty(_options.Ios.GoogleRedirectUri))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Google Sign-In on iOS requires Ios.GoogleClientId and Ios.GoogleRedirectUri to be configured"
-                };
-            }
-
-            var nonce = Guid.NewGuid().ToString();
-            var authUrl = $"https://accounts.google.com/o/oauth2/v2/auth" +
-                          $"?client_id={Uri.EscapeDataString(_options.Ios.GoogleClientId)}" +
-                          $"&redirect_uri={Uri.EscapeDataString(_options.Ios.GoogleRedirectUri)}" +
-                          $"&response_type=id_token&scope=openid%20email%20profile&nonce={nonce}";
-
-            var result = await WebAuthenticator.Default.AuthenticateAsync(
-                new Uri(authUrl), new Uri(_options.Ios.GoogleRedirectUri));
-
-            var idToken = result.IdToken ?? result.AccessToken;
-            if (string.IsNullOrEmpty(idToken))
-            {
-                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Google Sign-In did not return a valid token" };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    GoogleIdTokenCredential = new GoogleIdTokenCredentialDto
-                    {
-                        Id = result.Properties.GetValueOrDefault("email") ?? "",
-                        IdToken = idToken
                     }
                 }
             };

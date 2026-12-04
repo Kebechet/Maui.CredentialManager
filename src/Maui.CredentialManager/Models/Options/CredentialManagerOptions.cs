@@ -4,23 +4,34 @@ namespace Maui.CredentialManager.Models.Options;
 /// Configuration for the credential manager, including shared SSO settings
 /// and platform-specific options for Android and iOS.
 /// </summary>
+/// <remarks>
+/// Browser sign-ins whose provider only redirects to https (Apple everywhere, Google on Android) go through a relay
+/// endpoint on your server: the provider POSTs the result to it (<c>response_mode=form_post</c>) and the relay
+/// redirects to <see cref="BrowserCallbackUri"/> with every posted field as a query parameter.
+/// </remarks>
 public class CredentialManagerOptions
 {
     /// <summary>
-    /// OAuth 2.0 Web client ID from Google Cloud Console.
-    /// Used by the backend to verify tokens and required for native Android sign-in.
+    /// OAuth 2.0 Web client ID from Google Cloud Console. The audience of every Google ID token on Android: the
+    /// native sign-in passes it as the server client ID and the browser sign-in signs in with it.
     /// </summary>
     public string? GoogleServerClientId { get; set; }
 
     /// <summary>
-    /// Service ID registered in the Apple Developer portal for Sign in with Apple.
+    /// Services ID registered in the Apple Developer portal for Sign in with Apple in the browser.
     /// </summary>
     public string? AppleServiceId { get; set; }
 
     /// <summary>
-    /// Redirect URI registered with Apple for Sign in with Apple.
+    /// The https relay endpoint registered as a Return URL on <see cref="AppleServiceId"/>.
     /// </summary>
     public string? AppleRedirectUri { get; set; }
+
+    /// <summary>
+    /// The app URL the relay endpoint redirects to, for example <c>myapp://auth</c>. On Android its scheme needs a
+    /// <c>WebAuthenticatorCallbackActivity</c> intent filter; on iOS the authentication session catches it itself.
+    /// </summary>
+    public string? BrowserCallbackUri { get; set; }
 
     /// <summary>
     /// Android-specific credential options.
@@ -39,19 +50,11 @@ public class CredentialManagerOptions
 public class AndroidCredentialOptions
 {
     /// <summary>
-    /// Redirect URI for browser-based Google authentication on Android.
+    /// The https relay endpoint registered as an authorized redirect URI on the <see cref="CredentialManagerOptions.GoogleServerClientId"/>
+    /// web client. Only for <see cref="GoogleAuthMethod"/> <see cref="SsoAuthMethod.Browser"/>: Google no longer accepts
+    /// custom URI scheme redirects from Android apps.
     /// </summary>
     public string? GoogleRedirectUri { get; set; }
-
-    /// <summary>
-    /// Custom URL scheme used to capture the browser callback for Google auth on Android.
-    /// </summary>
-    public string? GoogleCallbackScheme { get; set; }
-
-    /// <summary>
-    /// Custom URL scheme used to capture the browser callback for Apple auth on Android.
-    /// </summary>
-    public string? AppleCallbackScheme { get; set; }
 
     /// <summary>
     /// How Google SSO is handled on Android. Defaults to <see cref="SsoAuthMethod.Native"/>.
@@ -59,8 +62,7 @@ public class AndroidCredentialOptions
     public SsoAuthMethod GoogleAuthMethod { get; set; } = SsoAuthMethod.Native;
 
     /// <summary>
-    /// How Apple SSO is handled on Android. Defaults to <see cref="SsoAuthMethod.Browser"/>.
-    /// Native Apple Sign-In is not supported on Android.
+    /// How Apple SSO is handled on Android. Always <see cref="SsoAuthMethod.Browser"/>: Apple has no Android SDK.
     /// </summary>
     public SsoAuthMethod AppleAuthMethod { get; } = SsoAuthMethod.Browser;
 }
@@ -77,23 +79,14 @@ public class IosCredentialOptions
     public string? KeychainServer { get; set; }
 
     /// <summary>
-    /// iOS-specific Google OAuth client ID for browser-based Google authentication.
+    /// iOS OAuth client ID from Google Cloud Console, for example <c>123-abc.apps.googleusercontent.com</c>. Google
+    /// redirects to its reversed form (<c>com.googleusercontent.apps.123-abc:/oauth2redirect</c>), which the
+    /// authentication session catches itself. The ID tokens it returns have this client ID as their audience.
     /// </summary>
     public string? GoogleClientId { get; set; }
 
     /// <summary>
-    /// Redirect URI for browser-based Google authentication on iOS.
-    /// </summary>
-    public string? GoogleRedirectUri { get; set; }
-
-    /// <summary>
-    /// Custom URL scheme used to capture the browser callback for Apple auth on iOS.
-    /// </summary>
-    public string? AppleCallbackScheme { get; set; }
-
-    /// <summary>
-    /// How Google SSO is handled on iOS. Defaults to <see cref="SsoAuthMethod.Browser"/>.
-    /// Native Google Sign-In is not supported on iOS.
+    /// How Google SSO is handled on iOS. Always <see cref="SsoAuthMethod.Browser"/>: this library has no native Google SDK on iOS.
     /// </summary>
     public SsoAuthMethod GoogleAuthMethod { get; } = SsoAuthMethod.Browser;
 

@@ -2,6 +2,7 @@ using AndroidX.Credentials;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;
+using Maui.CredentialManager.Services.Browser;
 using Google.Android.Libraries.Identity.GoogleId;
 
 namespace Maui.CredentialManager.Services;
@@ -56,10 +57,10 @@ public partial class CredentialManagerService
         {
             SsoProvider.Google => _options.Android.GoogleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await HandleGoogleSignInBrowser(cancellationToken),
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleThroughRelayAsync(_options)),
                 _ => await HandleGoogleSignInNative(cancellationToken)
             },
-            SsoProvider.Apple => await HandleAppleSignInBrowser(cancellationToken),
+            SsoProvider.Apple => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options)),
             _ => new CredentialManagerResultDto<CredentialDto>
             {
                 ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"
@@ -94,112 +95,6 @@ public partial class CredentialManagerService
 
             var res = await _androidService.SignInWithGoogleAsync(cancellationToken);
             return MapGetCredentialResponse(res);
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
-    }
-
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInBrowser(CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(_options.GoogleServerClientId) ||
-                string.IsNullOrEmpty(_options.Android.GoogleRedirectUri) ||
-                string.IsNullOrEmpty(_options.Android.GoogleCallbackScheme))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Google Sign-In via browser on Android requires GoogleServerClientId, Android.GoogleRedirectUri, and Android.GoogleCallbackScheme to be configured"
-                };
-            }
-
-            var nonce = Guid.NewGuid().ToString();
-            var authUrl = $"https://accounts.google.com/o/oauth2/v2/auth" +
-                          $"?client_id={Uri.EscapeDataString(_options.GoogleServerClientId)}" +
-                          $"&redirect_uri={Uri.EscapeDataString(_options.Android.GoogleRedirectUri)}" +
-                          $"&response_type=id_token&scope=openid%20email%20profile&nonce={nonce}";
-
-            var result = await WebAuthenticator.Default.AuthenticateAsync(
-                new Uri(authUrl), new Uri(_options.Android.GoogleCallbackScheme));
-
-            var idToken = result.IdToken ?? result.AccessToken;
-            if (string.IsNullOrEmpty(idToken))
-            {
-                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Google Sign-In did not return a valid token" };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    GoogleIdTokenCredential = new GoogleIdTokenCredentialDto
-                    {
-                        Id = result.Properties.GetValueOrDefault("email") ?? "",
-                        IdToken = idToken
-                    }
-                }
-            };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
-    }
-
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignInBrowser(CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(_options.AppleServiceId) ||
-                string.IsNullOrEmpty(_options.AppleRedirectUri) ||
-                string.IsNullOrEmpty(_options.Android.AppleCallbackScheme))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In on Android requires AppleServiceId, AppleRedirectUri, and Android.AppleCallbackScheme to be configured"
-                };
-            }
-
-            var state = Guid.NewGuid().ToString();
-            var nonce = Guid.NewGuid().ToString();
-            var authUrl = $"https://appleid.apple.com/auth/authorize" +
-                          $"?client_id={Uri.EscapeDataString(_options.AppleServiceId)}" +
-                          $"&redirect_uri={Uri.EscapeDataString(_options.AppleRedirectUri)}" +
-                          $"&response_type=code%20id_token&scope=name%20email" +
-                          $"&response_mode=fragment&state={state}&nonce={nonce}";
-
-            var result = await WebAuthenticator.Default.AuthenticateAsync(
-                new Uri(authUrl), new Uri(_options.Android.AppleCallbackScheme));
-
-            var returnedState = result.Properties.GetValueOrDefault("state");
-            if (returnedState != state)
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In state mismatch — possible CSRF attack"
-                };
-            }
-
-            var idToken = result.IdToken ?? result.Properties.GetValueOrDefault("id_token");
-            if (string.IsNullOrEmpty(idToken))
-            {
-                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Apple Sign-In did not return a valid token" };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    AppleIdCredential = new AppleIdCredentialDto
-                    {
-                        UserId = result.Properties.GetValueOrDefault("user") ?? "",
-                        IdToken = idToken,
-                        Email = result.Properties.GetValueOrDefault("email")
-                    }
-                }
-            };
         }
         catch (Exception e)
         {
