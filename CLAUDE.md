@@ -56,7 +56,7 @@ The library uses two distinct layers:
 - `ICredentialManagerService` — the intersection contract. Declares save/get password, SSO, clear state. XML docs here document per-platform behavior and semantic divergences (iOS `GetPasswordCredential` = Keychain-direct access, not password manager picker; `ClearCredentialState` differs semantically between platforms).
 
 **Platform service layer (fully platform-dependent, native returns):**
-- `CredentialManagerAndroidService` (`Platforms/Android/Services/CredentialManagerAndroidService.cs`) — wraps `AndroidX.Credentials.CredentialManager`. Exposes the full native surface: `CreatePasskeyAsync`, `GetPasskeyAsync`, `SignInWithGoogleAsync`, `GetCredentialAsync` (with account filtering), `PrepareGetCredentialAsync`, `CreateSettingsPendingIntent`, etc. Returns native types (`GetCredentialResponse`, etc.).
+- `CredentialManagerAndroidService` (`Platforms/Android/Services/CredentialManagerAndroidService.cs`) — wraps `AndroidX.Credentials.CredentialManager` (1.6). Exposes the full native surface: passwords, Sign in with Google, passkeys (incl. conditional create), Restore Credentials, the Signal API, digital credentials, prepare + pending-handle get (API 34), settings intent, plus raw `GetCredentialAsync`/`CreateCredentialAsync`/`SignalCredentialStateAsync`/`ClearCredentialStateAsync` overloads taking the native request. Returns native types (`GetCredentialResponse`, etc.). `CredentialManager` is created over the **application context**; the current Activity is read from `Platform.CurrentActivity` on every UI call and never stored, because the Activity is recreated under the service. API-34-only members carry `[SupportedOSPlatform("android34.0")]`, so callers get CA1416 instead of a runtime crash.
 - `CredentialManagerIosService` (`Platforms/iOS/Services/CredentialManagerIosService.cs`) — wraps Keychain + ASAuthorization. Exposes the full native surface: `CreatePasskeyAsync`, `GetPasskeyAsync`, `GetAppleIdCredentialStateAsync`, `PerformPasswordRequestAsync` (system picker), `StorePassword`, etc. Returns native types.
 
 Injected directly inside `#if ANDROID / #elif IOS` guards as the escape hatch for full native feature access.
@@ -70,7 +70,7 @@ Every public method returns `CredentialManagerResultDto<T>` with `Data`, `ErrorM
 
 ### Android callback → Task bridge
 
-`androidx.credentials` uses Java-style async callbacks. These are adapted to `Task` via `CallbackBase<TResult,TException>` (wraps a `TaskCompletionSource`, registers cancellation) and its concrete subclasses `CredentialManagerCallback` / `CredentialManagerVoidCallback`. **Note:** these concrete callbacks live in the legacy namespace `SatisFIT.Client.App.Platforms.Android.Services.Test` (carried over from the original project) — keep that in mind when searching; don't "fix" it casually.
+`androidx.credentials` uses Java-style async callbacks. These are adapted to `Task` via `CallbackBase<TResult,TException>` / `VoidCallbackBase<TException>` (wrap a `TaskCompletionSource`, register cancellation and dispose the registration once the call completes) and their concrete subclasses `CredentialManagerCallback` / `CredentialManagerVoidCallback`. Every call goes through `RunAsync` / `RunWithoutResultAsync` in the Android service, which also hands the native call a `CancellationSignal` tied to the token: that signal is what closes the Credential Manager UI on cancel, the `TaskCompletionSource` alone only abandons the await. Signal API calls take no `CancellationSignal` upstream, so cancelling them only stops waiting.
 
 ### iOS delegate → Task bridge
 
@@ -86,7 +86,11 @@ Browser flows go through MAUI `WebAuthenticator` against Google/Apple OAuth endp
 
 ### DI lifetime
 
-Services are registered `AddScoped` (not singleton). The interface `ICredentialManagerService` resolves to a `CredentialManagerService` built with the platform's low-level service + the configured `CredentialManagerOptions` singleton.
+Everything is registered `AddSingleton`: the options, the platform service and `ICredentialManagerService`. Both platform services hold nothing but the options (no Activity, no view controller), so one instance serves the app. Each TFM's `CredentialManagerService` partial has exactly one constructor, which is what lets DI build it without a factory; don't add a second public one.
+
+### Android dependencies
+
+`androidx.credentials` 1.6 needs `minSdk` 23, hence `SupportedOSPlatformVersion` 23 for Android. The GoogleId binding (`Xamarin.Google.Android.Libraries.Identity.GoogleId`, namespace `Google.Android.Libraries.Identity.GoogleId`) is referenced directly because the code uses its types. When bumping the credentials bindings, rebuild and check for `NU1608`: MAUI pins older `-Ktx` packages than the AndroidX packages credentials pulls in, and the csproj aligns them explicitly. Build the demo app for Android too, since a `-Ktx` older than its core package only fails at dexing in an app (`... is defined multiple times`), never in the library build.
 
 ### Global usings
 
