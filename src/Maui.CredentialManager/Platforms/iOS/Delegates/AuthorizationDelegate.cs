@@ -7,7 +7,7 @@ namespace Maui.CredentialManager.Platforms.iOS.Delegates;
 internal sealed class AuthorizationDelegate : NSObject, IASAuthorizationControllerDelegate,
     IASAuthorizationControllerPresentationContextProviding
 {
-    private readonly TaskCompletionSource<ASAuthorization> _tcs = new();
+    private readonly TaskCompletionSource<ASAuthorization> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<ASAuthorization> Task => _tcs.Task;
 

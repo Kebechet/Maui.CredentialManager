@@ -64,13 +64,33 @@ public class CredentialManagerIosService
         return SecKeyChain.Remove(query);
     }
 
+    /// <summary>
+    /// Shows the native Sign in with Apple sheet, asking for the user's name and email.
+    /// </summary>
     public async Task<ASAuthorizationAppleIdCredential?> PerformAppleSignInAsync(CancellationToken cancellationToken)
+    {
+        return await PerformAppleSignInAsync(null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Shows the native Sign in with Apple sheet, asking for the user's name and email.
+    /// </summary>
+    /// <param name="nonce">
+    /// Returned unchanged in the ID token's <c>nonce</c> claim so the backend can reject a replayed token. Apple
+    /// recommends sending a SHA-256 hash of a random value the backend knows.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the request and closes the sheet.</param>
+    public async Task<ASAuthorizationAppleIdCredential?> PerformAppleSignInAsync(string? nonce, CancellationToken cancellationToken)
     {
         var provider = new ASAuthorizationAppleIdProvider();
         var request = provider.CreateRequest();
         request.RequestedScopes = [ASAuthorizationScope.Email, ASAuthorizationScope.FullName];
+        if (nonce is not null)
+        {
+            request.Nonce = nonce;
+        }
 
-        var authorization = await PerformRequest(request);
+        var authorization = await PerformRequest(request, cancellationToken);
         return authorization.GetCredential<ASAuthorizationAppleIdCredential>();
     }
 
@@ -79,7 +99,7 @@ public class CredentialManagerIosService
         var passwordProvider = new ASAuthorizationPasswordProvider();
         var request = passwordProvider.CreateRequest();
 
-        var authorization = await PerformRequest(request);
+        var authorization = await PerformRequest(request, cancellationToken);
         return authorization.GetCredential<ASPasswordCredential>();
     }
 
@@ -109,7 +129,7 @@ public class CredentialManagerIosService
         var request = provider.CreateCredentialRegistrationRequest(
             NSData.FromArray(challenge), userName, NSData.FromArray(userId));
 
-        var authorization = await PerformRequest(request);
+        var authorization = await PerformRequest(request, cancellationToken);
         return authorization.GetCredential<ASAuthorizationPlatformPublicKeyCredentialRegistration>();
     }
 
@@ -119,11 +139,11 @@ public class CredentialManagerIosService
         var provider = new ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier);
         var request = provider.CreateCredentialAssertionRequest(NSData.FromArray(challenge));
 
-        var authorization = await PerformRequest(request);
+        var authorization = await PerformRequest(request, cancellationToken);
         return authorization.GetCredential<ASAuthorizationPlatformPublicKeyCredentialAssertion>();
     }
 
-    private async Task<ASAuthorization> PerformRequest(ASAuthorizationRequest request)
+    private static async Task<ASAuthorization> PerformRequest(ASAuthorizationRequest request, CancellationToken cancellationToken)
     {
         var authDelegate = new AuthorizationDelegate();
         var controller = new ASAuthorizationController([request])
@@ -132,6 +152,8 @@ public class CredentialManagerIosService
             PresentationContextProvider = authDelegate
         };
 
+        // Cancel closes the sheet and completes the delegate with ASAuthorizationError.Canceled.
+        using var cancellationRegistration = cancellationToken.Register(() => MainThread.BeginInvokeOnMainThread(controller.Cancel));
         controller.PerformRequests();
         return await authDelegate.Task;
     }
