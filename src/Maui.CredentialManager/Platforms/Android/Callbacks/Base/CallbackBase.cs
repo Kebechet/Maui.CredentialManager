@@ -25,7 +25,7 @@ internal abstract class CallbackBase<TResult, TException> : Java.Lang.Object
         _taskCompletionSource.TrySetResult(result);
     }
 
-    protected void ReportException(TException exception)
+    protected void ReportException(Exception exception)
     {
         _cancellationRegistration.Dispose();
         _taskCompletionSource.TrySetException(exception);
