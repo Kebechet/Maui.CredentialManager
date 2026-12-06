@@ -2,6 +2,7 @@ using AuthenticationServices;
 using Foundation;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
+using Maui.CredentialManager.Platforms.iOS.Keychain;
 using Maui.CredentialManager.Platforms.iOS.Services;
 using Maui.CredentialManager.Services.Browser;
 using Security;
@@ -21,56 +22,57 @@ public partial class CredentialManagerService
     private string KeychainServer =>
         _options.Ios.KeychainServer ?? NSBundle.MainBundle.BundleIdentifier ?? "default";
 
-    public async partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
+    private LastSignInStore LastSignInStore => new(KeychainServer);
+
+    public partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
         PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
     {
-        try
+        return ReturnErrorsAsResult(() =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var status = _iosService.StorePassword(KeychainServer, passwordCredential.Id, passwordCredential.Password);
             if (status != SecStatusCode.Success)
             {
-                return new CredentialManagerResultDto<bool> { ErrorMessage = $"Failed to store password in Keychain: {status}" };
+                return Task.FromResult(KeychainFailure<bool>(status));
             }
 
-            return new CredentialManagerResultDto<bool> { Data = true };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
-        }
+            LastSignInStore.Save(new LastSignIn(LastSignInMethod.Password, passwordCredential.Id));
+            return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
+        });
     }
 
-    // Semantic fix: portable getter reads the app's own Keychain entry (no Associated Domains
-    // entitlement). The system saved-password picker is on CredentialManagerIosService.
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(CancellationToken cancellationToken)
     {
-        try
-        {
-            var credential = _iosService.RetrievePassword(KeychainServer);
-            if (credential is null)
-            {
-                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "No password credential found" };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    PasswordCredential = new PasswordCredentialDto
-                    {
-                        Id = credential.Value.Account,
-                        Password = credential.Value.Password
-                    }
-                }
-            };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
+        return ReturnErrorsAsResult(() => ReadPasswordCredential(cancellationToken));
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(SsoProvider provider, CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(string? nonce, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(async () =>
+        {
+            var lastSignIn = LastSignInStore.Read();
+            if (lastSignIn is null)
+            {
+                return Failure(CredentialManagerError.NoCredential, "Nobody has signed in on this device yet");
+            }
+
+            if (lastSignIn.Method == LastSignInMethod.Password)
+            {
+                return await ReadPasswordCredential(cancellationToken);
+            }
+
+            var appleIdState = await _iosService.GetAppleIdCredentialStateAsync(lastSignIn.UserId);
+            if (appleIdState != ASAuthorizationAppleIdProviderCredentialState.Authorized)
+            {
+                return Failure(CredentialManagerError.NoCredential, $"The Apple account of the last sign-in is {appleIdState}");
+            }
+
+            return await PerformAppleSignIn(nonce, cancellationToken);
+        });
+    }
+
+    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(SsoProvider provider, string? nonce, CancellationToken cancellationToken)
     {
         var resolvedProvider = provider == SsoProvider.PlatformDefault ? SsoProvider.Apple : provider;
 
@@ -78,68 +80,111 @@ public partial class CredentialManagerService
         {
             SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, cancellationToken)),
-                _ => await HandleAppleSignInNative(cancellationToken)
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken)),
+                _ => await ReturnErrorsAsResult(() => PerformAppleSignIn(nonce, cancellationToken))
             },
-            SsoProvider.Google => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, cancellationToken)),
-            _ => new CredentialManagerResultDto<CredentialDto>
-            {
-                ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"
-            }
+            SsoProvider.Google => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, nonce, cancellationToken)),
+            _ => Failure(CredentialManagerError.NotSupported, $"Unsupported SSO provider: {resolvedProvider}")
         };
     }
 
-    // Semantic note: iOS has no provider-state reset equivalent to Android's clearCredentialState,
-    // so this deletes the app's stored Keychain passwords.
-    public async partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
     {
-        try
-        {
-            _iosService.RemovePasswords();
-            return new CredentialManagerResultDto<bool> { Data = true };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
-        }
+        return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignInNative(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(CancellationToken cancellationToken)
     {
-        try
+        return ReturnErrorsAsResult(() =>
         {
-            var appleCredential = await _iosService.PerformAppleSignInAsync(cancellationToken);
-            if (appleCredential is null)
+            cancellationToken.ThrowIfCancellationRequested();
+
+            LastSignInStore.Remove();
+            var status = _iosService.RemovePasswords(KeychainServer);
+            return Task.FromResult(status is SecStatusCode.Success or SecStatusCode.ItemNotFound
+                ? CredentialManagerResultDto<bool>.Success(true)
+                : KeychainFailure<bool>(status));
+        });
+    }
+
+    private async Task<CredentialManagerResultDto<CredentialDto>> ReadPasswordCredential(CancellationToken cancellationToken)
+    {
+        var (status, account, password) = await _iosService.RetrievePasswordAsync(KeychainServer, cancellationToken);
+        if (status != SecStatusCode.Success)
+        {
+            return KeychainFailure<CredentialDto>(status);
+        }
+
+        if (account is null || password is null)
+        {
+            return Failure(CredentialManagerError.Failed, "The Keychain entry has no account or password");
+        }
+
+        return CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
+        {
+            PasswordCredential = new PasswordCredentialDto
             {
-                return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = "Apple Sign-In did not return a valid credential" };
+                Id = account,
+                Password = password
             }
+        });
+    }
 
-            var idToken = appleCredential.IdentityToken is not null
-                ? NSString.FromData(appleCredential.IdentityToken, NSStringEncoding.UTF8)?.ToString()
-                : null;
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    AppleIdCredential = new AppleIdCredentialDto
-                    {
-                        UserId = appleCredential.User,
-                        IdToken = idToken ?? "",
-                        AuthorizationCode = appleCredential.AuthorizationCode is not null
-                            ? NSString.FromData(appleCredential.AuthorizationCode, NSStringEncoding.UTF8)?.ToString()
-                            : null,
-                        Email = appleCredential.Email,
-                        GivenName = appleCredential.FullName?.GivenName,
-                        FamilyName = appleCredential.FullName?.FamilyName,
-                        RealUserStatus = appleCredential.RealUserStatus.ToString()
-                    }
-                }
-            };
-        }
-        catch (Exception e)
+    private async Task<CredentialManagerResultDto<CredentialDto>> PerformAppleSignIn(string? nonce, CancellationToken cancellationToken)
+    {
+        var appleCredential = await _iosService.PerformAppleSignInAsync(nonce, cancellationToken);
+        var idToken = ReadText(appleCredential?.IdentityToken);
+        if (appleCredential is null || string.IsNullOrEmpty(idToken))
         {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
+            return Failure(CredentialManagerError.Failed, "Apple Sign-In did not return an ID token");
         }
+
+        LastSignInStore.Save(new LastSignIn(LastSignInMethod.Apple, appleCredential.User));
+        return CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
+        {
+            AppleIdCredential = new AppleIdCredentialDto
+            {
+                UserId = appleCredential.User,
+                IdToken = idToken,
+                AuthorizationCode = ReadText(appleCredential.AuthorizationCode),
+                Email = appleCredential.Email,
+                GivenName = appleCredential.FullName?.GivenName,
+                FamilyName = appleCredential.FullName?.FamilyName,
+                RealUserStatus = appleCredential.RealUserStatus.ToString()
+            }
+        });
+    }
+
+    private static string? ReadText(NSData? data)
+    {
+        return data is null
+            ? null
+            : NSString.FromData(data, NSStringEncoding.UTF8)?.ToString();
+    }
+
+    private static CredentialManagerResultDto<TData> KeychainFailure<TData>(SecStatusCode status)
+    {
+        var error = status switch
+        {
+            SecStatusCode.ItemNotFound => CredentialManagerError.NoCredential,
+            SecStatusCode.UserCanceled => CredentialManagerError.Cancelled,
+            _ => CredentialManagerError.Failed
+        };
+        return CredentialManagerResultDto<TData>.Failure(error, $"Keychain: {status}");
+    }
+
+    private static partial CredentialManagerError ClassifyError(Exception exception)
+    {
+        var isCancelled = exception is NSErrorException errorException &&
+            errorException.Domain == ASAuthorizationError.Canceled.GetDomain() &&
+            errorException.Code == (nint)(long)ASAuthorizationError.Canceled;
+        return isCancelled
+            ? CredentialManagerError.Cancelled
+            : CredentialManagerError.Failed;
+    }
+
+    private static partial string DescribeError(Exception exception)
+    {
+        return exception.Message;
     }
 }

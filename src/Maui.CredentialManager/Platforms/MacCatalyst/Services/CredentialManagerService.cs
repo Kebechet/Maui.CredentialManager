@@ -1,4 +1,3 @@
-#pragma warning disable CS1998 // Async method lacks 'await' operators
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 
@@ -6,45 +5,61 @@ namespace Maui.CredentialManager.Services;
 
 public partial class CredentialManagerService
 {
+    private const string NotSupportedMessage = "Credential management is not supported on macOS";
+
     public CredentialManagerService(CredentialManagerOptions options)
     {
         _options = options;
     }
 
-    public async partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
+    public partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
         PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
     {
-        return new CredentialManagerResultDto<bool>
-        {
-            ErrorMessage = "Credential management is not supported on macOS"
-        };
+        return NotSupported<bool>();
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
         CancellationToken cancellationToken)
     {
-        return new CredentialManagerResultDto<CredentialDto>
-        {
-            ErrorMessage = "Credential management is not supported on macOS"
-        };
+        return NotSupported<CredentialDto>();
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
-        SsoProvider provider, CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
+        string? nonce, CancellationToken cancellationToken)
     {
-        return new CredentialManagerResultDto<CredentialDto>
-        {
-            ErrorMessage = "SSO is not supported on macOS"
-        };
+        return NotSupported<CredentialDto>();
     }
 
-    public async partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(
+    public partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
+        SsoProvider provider, string? nonce, CancellationToken cancellationToken)
+    {
+        return NotSupported<CredentialDto>();
+    }
+
+    public partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(
         CancellationToken cancellationToken)
     {
-        return new CredentialManagerResultDto<bool>
-        {
-            ErrorMessage = "Credential management is not supported on macOS"
-        };
+        return NotSupported<bool>();
+    }
+
+    public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
+        CancellationToken cancellationToken)
+    {
+        return NotSupported<bool>();
+    }
+
+    private static partial CredentialManagerError ClassifyError(Exception exception)
+    {
+        return CredentialManagerError.Failed;
+    }
+
+    private static partial string DescribeError(Exception exception)
+    {
+        return exception.Message;
+    }
+
+    private static Task<CredentialManagerResultDto<TData>> NotSupported<TData>()
+    {
+        return Task.FromResult(CredentialManagerResultDto<TData>.Failure(CredentialManagerError.NotSupported, NotSupportedMessage));
     }
 }
-#pragma warning restore CS1998

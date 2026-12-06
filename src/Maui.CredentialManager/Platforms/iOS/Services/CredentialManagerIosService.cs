@@ -1,5 +1,6 @@
 using AuthenticationServices;
 using Foundation;
+using LocalAuthentication;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.iOS.Delegates;
 using Security;
@@ -21,47 +22,68 @@ public class CredentialManagerIosService
         _options = options;
     }
 
+    /// <summary>
+    /// Stores the only password of <paramref name="server"/>, which is then read only after Face ID, Touch ID or the passcode.
+    /// </summary>
     public SecStatusCode StorePassword(string server, string account, string password)
     {
-        var removeQuery = new SecRecord(SecKind.InternetPassword) { Server = server, Account = account };
-        SecKeyChain.Remove(removeQuery);
+        // Updating the entry in place would ask the user for Face ID; deleting and adding it does not.
+        RemovePasswords(server);
 
         var record = new SecRecord(SecKind.InternetPassword)
         {
             Server = server,
             Account = account,
             ValueData = NSData.FromString(password, NSStringEncoding.UTF8),
-            Accessible = SecAccessible.WhenUnlockedThisDeviceOnly
+            AccessControl = new SecAccessControl(SecAccessible.WhenUnlockedThisDeviceOnly, SecAccessControlCreateFlags.UserPresence)
         };
 
         return SecKeyChain.Add(record);
     }
 
-    public (string Account, string Password)? RetrievePassword(string server)
+    /// <summary>
+    /// Reads the password stored by <see cref="StorePassword"/> after iOS has checked the user's presence.
+    /// </summary>
+    public async Task<(SecStatusCode Status, string? Account, string? Password)> RetrievePasswordAsync(string server, CancellationToken cancellationToken)
     {
-        var query = new SecRecord(SecKind.InternetPassword) { Server = server };
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var record = SecKeyChain.QueryAsRecord(query, out var status);
-        if (status != SecStatusCode.Success || record is null)
-            return null;
+        using var authenticationContext = new LAContext();
+        var accessReason = _options.Ios.PasswordAccessReason?.Invoke();
+        if (!string.IsNullOrEmpty(accessReason))
+        {
+            authenticationContext.LocalizedReason = accessReason;
+        }
 
-        var password = record.ValueData is not null
+        var query = new SecRecord(SecKind.InternetPassword)
+        {
+            Server = server,
+            AuthenticationContext = authenticationContext
+        };
+
+        using var cancellationRegistration = cancellationToken.Register(authenticationContext.Invalidate);
+
+        // The query blocks its thread for as long as iOS asks the user, so it must not run on the main thread.
+        var (status, record) = await Task.Run(() =>
+        {
+            var foundRecord = SecKeyChain.QueryAsRecord(query, out var queryStatus);
+            return (queryStatus, foundRecord);
+        }, CancellationToken.None);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var password = record?.ValueData is not null
             ? NSString.FromData(record.ValueData, NSStringEncoding.UTF8)?.ToString()
             : null;
 
-        if (record.Account is null || password is null)
-            return null;
-
-        return (record.Account, password);
+        return (status, record?.Account?.ToString(), password);
     }
 
-    public SecStatusCode RemovePasswords(string? server = null)
+    /// <summary>
+    /// Deletes every password stored for <paramref name="server"/>.
+    /// </summary>
+    public SecStatusCode RemovePasswords(string server)
     {
-        var query = new SecRecord(SecKind.InternetPassword);
-        if (server is not null)
-            query.Server = server;
-
-        return SecKeyChain.Remove(query);
+        return SecKeyChain.Remove(new SecRecord(SecKind.InternetPassword) { Server = server });
     }
 
     /// <summary>
@@ -148,13 +170,19 @@ public class CredentialManagerIosService
         cancellationToken.ThrowIfCancellationRequested();
 
         var authDelegate = new AuthorizationDelegate();
-        var controller = new ASAuthorizationController([request])
+        var controller = await MainThread.InvokeOnMainThreadAsync(() =>
         {
-            Delegate = authDelegate,
-            PresentationContextProvider = authDelegate
-        };
+            var authorizationController = new ASAuthorizationController([request])
+            {
+                Delegate = authDelegate,
+                PresentationContextProvider = authDelegate
+            };
+            authorizationController.PerformRequests();
+            return authorizationController;
+        });
 
-        controller.PerformRequests();
+        // The user may still close the sheet after a cancelled call has ended; nobody awaits that error any more.
+        _ = authDelegate.Task.ContinueWith(x => x.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
         // iOS ignores Cancel for Sign in with Apple (seen on iOS 27.2): the sheet stays open and the delegate is called
         // only once the user closes it, so WaitAsync is what ends a cancelled call. Cancel is registered after it because

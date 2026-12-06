@@ -12,7 +12,8 @@ public class AppleIdCredentialDto
     public string? AuthorizationCode { get; set; }
 
     /// <summary>
-    /// Returned only the first time the user authorizes the app, like <see cref="GivenName"/> and <see cref="FamilyName"/>.
+    /// The native sign-in returns it only the first time the user authorizes the app, as both flows do with
+    /// <see cref="GivenName"/> and <see cref="FamilyName"/>; the browser sign-in returns it every time.
     /// </summary>
     public string? Email { get; set; }
     public string? GivenName { get; set; }

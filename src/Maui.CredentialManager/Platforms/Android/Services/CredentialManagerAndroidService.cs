@@ -21,8 +21,8 @@ namespace Maui.CredentialManager.Platforms.Android.Services;
 /// <see cref="Maui.CredentialManager.Services.ICredentialManagerService"/>.
 /// </summary>
 /// <remarks>
-/// Cancelling a <see cref="CancellationToken"/> also closes the Credential Manager UI, except for the
-/// signal methods, which have no UI and only stop waiting.
+/// Cancelling a <see cref="CancellationToken"/> ends the call. On Android 14+ it also closes the Credential Manager UI;
+/// on older versions the UI belongs to Google Play services and stays until the user closes it.
 /// </remarks>
 public class CredentialManagerAndroidService
 {
@@ -59,12 +59,11 @@ public class CredentialManagerAndroidService
     }
 
     /// <summary>
-    /// Opens the account selector for saved passwords and, when <see cref="CredentialManagerOptions.GoogleServerClientId"/>
-    /// is set, Google accounts.
+    /// Opens the account selector for saved passwords and Google accounts.
     /// </summary>
-    public async Task<GetCredentialResponse?> GetCredentialAsync(GetPasswordCredentialOptionsDto options, CancellationToken cancellationToken)
+    public async Task<GetCredentialResponse?> GetCredentialAsync(GetCredentialOptionsDto options, CancellationToken cancellationToken)
     {
-        return await GetCredentialAsync(BuildPasswordRequest(options), cancellationToken);
+        return await GetCredentialAsync(BuildGetCredentialRequest(options), cancellationToken);
     }
 
     /// <summary>
@@ -230,9 +229,9 @@ public class CredentialManagerAndroidService
     /// <see cref="GetCredentialAsync(PrepareGetCredentialResponse.PendingGetCredentialHandle, CancellationToken)"/>.
     /// </summary>
     [SupportedOSPlatform("android34.0")]
-    public async Task<PrepareGetCredentialResponse?> PrepareGetCredentialAsync(GetPasswordCredentialOptionsDto options, CancellationToken cancellationToken)
+    public async Task<PrepareGetCredentialResponse?> PrepareGetCredentialAsync(GetCredentialOptionsDto options, CancellationToken cancellationToken)
     {
-        return await PrepareGetCredentialAsync(BuildPasswordRequest(options), cancellationToken);
+        return await PrepareGetCredentialAsync(BuildGetCredentialRequest(options), cancellationToken);
     }
 
     /// <summary>
@@ -350,17 +349,20 @@ public class CredentialManagerAndroidService
         await callback.Task;
     }
 
-    private GetCredentialRequest BuildPasswordRequest(GetPasswordCredentialOptionsDto options)
+    private GetCredentialRequest BuildGetCredentialRequest(GetCredentialOptionsDto options)
     {
-        var builder = new GetCredentialRequest.Builder()
-            .AddCredentialOption(new GetPasswordOption());
+        var builder = new GetCredentialRequest.Builder();
+        if (options.ArePasswordsIncluded)
+        {
+            builder.AddCredentialOption(new GetPasswordOption());
+        }
 
-        if (!string.IsNullOrEmpty(_options.GoogleServerClientId))
+        if (options.AreGoogleAccountsIncluded && !string.IsNullOrEmpty(_options.GoogleServerClientId))
         {
             var googleIdOption = new GetGoogleIdOption.Builder()
                 .SetFilterByAuthorizedAccounts(options.OnlyAuthorizedAccounts)
                 .SetServerClientId(_options.GoogleServerClientId)
-                .SetNonce(Guid.NewGuid().ToString())
+                .SetNonce(options.GoogleNonce ?? Guid.NewGuid().ToString())
                 .SetAutoSelectEnabled(options.IsCredentialAutoSelectEnabled)
                 .SetRequestVerifiedPhoneNumber(options.RequestVerifiedPhoneNumber)
                 .Build();

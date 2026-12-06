@@ -79,6 +79,13 @@ public class IosCredentialOptions
     public string? KeychainServer { get; set; }
 
     /// <summary>
+    /// The sentence iOS shows when it asks for Touch ID or the passcode to read the stored password, read on every
+    /// request so it can follow the app's language. Face ID shows the app's <c>NSFaceIDUsageDescription</c> instead,
+    /// which the app's <c>Info.plist</c> needs.
+    /// </summary>
+    public Func<string>? PasswordAccessReason { get; set; }
+
+    /// <summary>
     /// iOS OAuth client ID from Google Cloud Console, for example <c>123-abc.apps.googleusercontent.com</c>. Google
     /// redirects to its reversed form (<c>com.googleusercontent.apps.123-abc:/oauth2redirect</c>), which the
     /// authentication session catches itself. The ID tokens it returns have this client ID as their audience.
