@@ -6,78 +6,82 @@ Targets `net10.0-android` and `net10.0-ios`.
 ## Features demonstrated
 
 - Save password credentials (Credential Manager on Android, Keychain on iOS)
-- Retrieve password credentials (with optional auto-select and filtering)
-- SSO login via Google, Apple, or PlatformDefault (Google on Android, Apple on iOS)
+- Retrieve password credentials
+- SSO with Google, Apple or PlatformDefault (Google on Android, Apple on iOS), with a Native / Browser switch
+  for the provider that has both (Google on Android, Apple on iOS)
 - Clear credential state
+
+The result panel shows the returned claims and the ID token's `aud`, so you can see which client a token was
+issued for.
 
 ## Prerequisites
 
 - .NET 10 SDK
 - MAUI workload (`dotnet workload install maui`)
 - **Android**: Android SDK with API 24+
-- **iOS**: Xcode with iOS 16.0+ SDK
+- **iOS**: Xcode with the iOS 16+ SDK
 
-## Configuration
+## Password credentials: no setup needed
 
-All SSO options are set in [`MauiProgram.cs`](MauiProgram.cs) via `AddCredentialManagerService`:
+Saving and retrieving passwords and clearing the credential state work without any configuration.
+
+## SSO configuration
+
+[`DemoConfig.cs`](DemoConfig.cs) sets `BrowserCallbackUri` (`com.kebechet.credentialmanager.demo://auth`) and
+calls `ApplyLocal`. Your own sign-in IDs go into `DemoConfig.Local.cs` next to it, which is gitignored:
 
 ```csharp
-builder.Services.AddCredentialManagerService(options =>
+using Maui.CredentialManager.Models.Options;
+
+namespace DemoApp;
+
+public static partial class DemoConfig
 {
-    options.GoogleServerClientId = "your-google-web-client-id";
-    // options.AppleServiceId = "your-apple-service-id";
-    // options.AppleRedirectUri = "your-apple-redirect-uri";
+    static partial void ApplyLocal(CredentialManagerOptions options)
+    {
+        const string relayUri = "https://<your-tunnel-host>/signin-relay";
 
-    // options.Android.GoogleRedirectUri = "your-android-google-redirect-uri";
-    // options.Android.GoogleCallbackScheme = "your-android-google-callback-scheme";
-    // options.Android.AppleCallbackScheme = "your-android-apple-callback-scheme";
+        options.GoogleServerClientId = "<web client>.apps.googleusercontent.com";
+        options.Android.GoogleRedirectUri = relayUri;
+        options.Ios.GoogleClientId = "<iOS client>.apps.googleusercontent.com";
 
-    // options.Ios.GoogleClientId = "your-google-ios-client-id";
-    // options.Ios.GoogleRedirectUri = "your-ios-google-redirect-uri";
-    // options.Ios.AppleCallbackScheme = "your-ios-apple-callback-scheme";
-});
+        options.AppleServiceId = "<Services ID>";
+        options.AppleRedirectUri = relayUri;
+    }
+}
 ```
 
-### Shared options
+Without the file the app builds and runs; only the SSO flows that need IDs report what is missing.
 
-| Option | Description |
-|--------|-------------|
-| `GoogleServerClientId` | OAuth 2.0 **Web** client ID from Google Cloud Console. This is the client ID your backend uses to verify tokens. Required for native Android sign-in and the Google ID option in `GetPasswordCredential`. |
-| `AppleServiceId` | Service ID from the Apple Developer portal. |
-| `AppleRedirectUri` | Redirect URI registered with Apple. |
+### Google Cloud
 
-### Android options (`options.Android.*`)
+In a Google Cloud project (Google Auth Platform):
+- **Web** client: `GoogleServerClientId`. Add the relay URL as an **Authorized redirect URI**.
+- **Android** client: package `com.kebechet.credentialmanager.demo` and the SHA-1 of your debug keystore. It has
+  no ID in the code; Google matches the app by package and signature.
+- **iOS** client: bundle ID `com.kebechet.credentialmanager.demo`: `Ios.GoogleClientId`.
+- While the consent screen is in testing, add every Google account you sign in with as a **test user**.
 
-| Option | Description |
-|--------|-------------|
-| `GoogleRedirectUri` | Redirect URI for Android browser-based Google auth. |
-| `GoogleCallbackScheme` | Custom URL scheme for Android browser callback. |
-| `AppleCallbackScheme` | Callback scheme for Apple auth on Android. |
-| `GoogleAuthMethod` | How to handle Google SSO on Android. Default: `Native`. |
-| `AppleAuthMethod` | How to handle Apple SSO on Android. Default: `Browser`. |
+### Apple Developer
 
-### iOS options (`options.Ios.*`)
+- An App ID `com.kebechet.credentialmanager.demo` with **Sign In with Apple** (the demo's
+  [`Entitlements.plist`](Platforms/iOS/Entitlements.plist) requests it) and a development profile for it.
+- A **Services ID** (`AppleServiceId`) with Sign In with Apple, primary App ID = the demo's App ID, domain = the
+  relay host and the relay URL as a **Return URL**.
 
-| Option | Description |
-|--------|-------------|
-| `GoogleClientId` | iOS-specific Google OAuth client ID (for browser flow on iOS). |
-| `GoogleRedirectUri` | Redirect URI for iOS browser-based Google auth. |
-| `AppleCallbackScheme` | Callback scheme for Apple auth on iOS. |
-| `GoogleAuthMethod` | How to handle Google SSO on iOS. Default: `Browser`. |
-| `AppleAuthMethod` | How to handle Apple SSO on iOS. Default: `Native`. |
+### The relay
 
-### Auth method defaults
+Apple, and Google on Android, POST the browser result to an https endpoint.
+[`demo/SignInRelay`](../SignInRelay/SignInRelay.cs) is a one-file ASP.NET app that redirects that POST back to
+the app. Run it and expose it over https, for example with a Dev Tunnel:
 
-| Provider | Android | iOS |
-|----------|---------|-----|
-| Google | Native | Browser |
-| Apple | Browser | Native |
+```bash
+cd demo/SignInRelay
+dotnet run SignInRelay.cs -- --urls http://localhost:5400 --CallbackUri com.kebechet.credentialmanager.demo://auth
+devtunnel host <tunnel> # with port 5400 added to the tunnel
+```
 
-Override per-platform via `Android.GoogleAuthMethod`, `Android.AppleAuthMethod`, `Ios.GoogleAuthMethod`, `Ios.AppleAuthMethod`. Accepted values: `Native`, `Browser`.
-
-## Password credentials — no SSO setup needed
-
-Saving and retrieving password credentials works without any SSO configuration. You can test `CreatePasswordCredential`, `GetPasswordCredential`, and `ClearCredentialState` immediately.
+⚠️ The relay URL registered at Apple and Google must match `relayUri` exactly, path included.
 
 ## Running
 
@@ -89,14 +93,19 @@ dotnet build -f net10.0-android
 dotnet build -f net10.0-ios
 ```
 
-## Android-specific notes
+## Android notes
 
-- **⚠️ The `<ApplicationId>` in your `.csproj` must exactly match the package name registered in the Google Cloud Console for your OAuth client.** If they don't match, credential requests will silently fail or return empty results with no clear error message. The demo app uses `com.kebechet.demoapp` — make sure the same package name is configured in your Google Cloud project.
-- Requires `INTERNET` and `ACCESS_NETWORK_STATE` permissions (already in manifest).
+- ⚠️ **The `<ApplicationId>` in the `.csproj` must exactly match the package of the Android OAuth client in
+  Google Cloud**, and the APK must be signed with the key whose SHA-1 is registered there. Otherwise native
+  Google sign-in fails with a generic error.
+- [`WebAuthenticationCallbackActivity`](Platforms/Android/WebAuthenticationCallbackActivity.cs) catches the
+  `BrowserCallbackUri` scheme, and the manifest's `<queries>` entry lets `WebAuthenticator` find a Custom Tabs browser.
 - For passkeys: set up an `assetlinks.json` on your domain and configure Digital Asset Links.
 
-## iOS-specific notes
+## iOS notes
 
-- Minimum deployment target: iOS 16.0 (required for ASAuthorization passkey APIs).
-- For Apple Sign In: enable the **Sign In with Apple** capability in the Apple Developer portal.
+- Minimum deployment target: iOS 16 (required by the library's passkey APIs).
+- The app adopts the scene lifecycle ([`SceneDelegate`](Platforms/iOS/SceneDelegate.cs) and the scene manifest in
+  `Info.plist`): apps built with the iOS 27 SDK crash at launch without it.
+- No URL scheme registration is needed: the authentication session catches its own callback.
 - For passkeys: configure **Associated Domains** in your entitlements.

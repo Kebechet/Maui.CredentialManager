@@ -1,338 +1,201 @@
 using AndroidX.Credentials;
+using AndroidX.Credentials.Exceptions;
+using Google.Android.Libraries.Identity.GoogleId;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;
-using Xamarin.GoogleAndroid.Libraries.Identity.GoogleId;
+using Maui.CredentialManager.Services.Browser;
 
 namespace Maui.CredentialManager.Services;
 
-//https://developer.android.com/training/sign-in/passkeys
-//https://developer.android.com/reference/androidx/credentials/CredentialManager
 public partial class CredentialManagerService
 {
-    private readonly CredentialManagerAndroidService _credentialManagerAndroidService;
+    /// <summary>
+    /// Google reports an app it does not know (no Android OAuth client with the app's package name and signing key) as
+    /// a cancellation with this message, although the user cancelled nothing.
+    /// </summary>
+    private const string GoogleReauthFailedMessage = "Account reauth failed";
 
-    public CredentialManagerService(CredentialManagerAndroidService credentialManagerAndroidService, CredentialManagerOptions options)
+    private readonly CredentialManagerAndroidService _androidService;
+
+    public CredentialManagerService(CredentialManagerAndroidService androidService, CredentialManagerOptions options)
     {
-        _credentialManagerAndroidService = credentialManagerAndroidService;
+        _androidService = androidService;
         _options = options;
     }
 
-    public async partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
+        PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
     {
-        var createPasswordRequest = new CreatePasswordRequest(passwordCredential.Id, passwordCredential.Password);
-
-        try
+        return ReturnErrorsAsResult(async () =>
         {
-            var res = await _credentialManagerAndroidService.CreatePassword(createPasswordRequest, cancellationToken);
-            if (res is null)
-            {
-                return new CredentialManagerResultDto<bool>
-                {
-                    ErrorMessage = "No password credential found"
-                };
-            }
-
-            return new CredentialManagerResultDto<bool>
-            {
-                Data = true
-            };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<bool>
-            {
-                ErrorMessage = e.Message
-            };
-        }
+            await _androidService.SavePasswordAsync(passwordCredential.Id, passwordCredential.Password, cancellationToken);
+            return CredentialManagerResultDto<bool>.Success(true);
+        });
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(CancellationToken cancellationToken)
     {
-        return await GetPasswordCredential(new GetPasswordCredentialOptionsDto(), cancellationToken);
+        return GetCredential(new GetCredentialOptionsDto { AreGoogleAccountsIncluded = false }, cancellationToken);
     }
 
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(GetPasswordCredentialOptionsDto getPasswordCredentialOptionsDto, CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(string? nonce, CancellationToken cancellationToken)
     {
-        var passwordOption = new GetPasswordOption();
-
-        var requestBuilder = new GetCredentialRequest.Builder()
-            .AddCredentialOption(passwordOption);
-
-        if (!string.IsNullOrEmpty(_options.GoogleServerClientId))
-        {
-            var googleIdOption = new GetGoogleIdOption.Builder()
-               .SetFilterByAuthorizedAccounts(getPasswordCredentialOptionsDto.OnlyAuthorizedAccounts)
-               .SetServerClientId(_options.GoogleServerClientId)
-               .SetNonce(Guid.NewGuid().ToString())
-               .SetAutoSelectEnabled(getPasswordCredentialOptionsDto.IsCredentialAutoSelectEnabled)
-               .SetRequestVerifiedPhoneNumber(getPasswordCredentialOptionsDto.RequestVerifiedPhoneNumber)
-               .Build();
-
-            requestBuilder.AddCredentialOption(googleIdOption);
-        }
-
-        var getCredentialRequest = requestBuilder
-            .SetPreferIdentityDocUi(getPasswordCredentialOptionsDto.PreferIdentityDocUi)
-            .SetPreferImmediatelyAvailableCredentials(getPasswordCredentialOptionsDto.PreferImmediatelyAvailableCredentials)
-            .Build();
-
-        return await ProcessGetCredentialRequest(getCredentialRequest, cancellationToken);
+        return GetCredential(
+            new GetCredentialOptionsDto
+            {
+                OnlyAuthorizedAccounts = true,
+                IsCredentialAutoSelectEnabled = true,
+                GoogleNonce = nonce,
+                PreferImmediatelyAvailableCredentials = true
+            },
+            cancellationToken);
     }
 
-    //https://developers.google.com/identity/android-credential-manager/android/reference/com/google/android/libraries/identity/googleid/GetSignInWithGoogleOption
-    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(SsoProvider provider, CancellationToken cancellationToken)
+    public async partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(SsoProvider provider, string? nonce, CancellationToken cancellationToken)
     {
-        var resolvedProvider = provider == SsoProvider.PlatformDefault
-            ? SsoProvider.Google
-            : provider;
+        var resolvedProvider = provider == SsoProvider.PlatformDefault ? SsoProvider.Google : provider;
 
         return resolvedProvider switch
         {
             SsoProvider.Google => _options.Android.GoogleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await HandleGoogleSignInBrowser(cancellationToken),
-                _ => await HandleGoogleSignIn(cancellationToken)
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleThroughRelayAsync(_options, nonce, cancellationToken)),
+                _ => await HandleGoogleSignInNative(nonce, cancellationToken)
             },
-            SsoProvider.Apple => await HandleAppleSignIn(cancellationToken),
-            _ => new CredentialManagerResultDto<CredentialDto>
-            {
-                ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"
-            }
+            SsoProvider.Apple => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken)),
+            _ => Failure(CredentialManagerError.NotSupported, $"Unsupported SSO provider: {resolvedProvider}")
         };
     }
 
-    public async partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
     {
-        try
+        return ReturnErrorsAsResult(async () =>
         {
-            await _credentialManagerAndroidService.ClearCredentialState(cancellationToken);
-            return new CredentialManagerResultDto<bool> { Data = true };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<bool> { ErrorMessage = e.Message };
-        }
+            await _androidService.ClearCredentialStateAsync(cancellationToken);
+            return CredentialManagerResultDto<bool>.Success(true);
+        });
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignIn(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(CancellationToken cancellationToken)
+    {
+        return Task.FromResult(CredentialManagerResultDto<bool>.Failure(
+            CredentialManagerError.NotSupported,
+            "An Android app cannot delete the credentials in the user's password provider"));
+    }
+
+    private Task<CredentialManagerResultDto<CredentialDto>> GetCredential(GetCredentialOptionsDto options, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(async () =>
+        {
+            var response = await _androidService.GetCredentialAsync(options, cancellationToken);
+            return MapGetCredentialResponse(response);
+        });
+    }
+
+    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInNative(string? nonce, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(_options.GoogleServerClientId))
         {
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                ErrorMessage = "Google Sign-In requires GoogleServerClientId to be configured"
-            };
+            return Failure(CredentialManagerError.NotConfigured, "Google Sign-In requires GoogleServerClientId to be configured");
         }
 
-        var signInWithGoogleOption = new GetSignInWithGoogleOption(_options.GoogleServerClientId, "", Guid.NewGuid().ToString());
-
-        var getCredentialRequest = new GetCredentialRequest.Builder()
-            .AddCredentialOption(signInWithGoogleOption)
-            .Build();
-
-        return await ProcessGetCredentialRequest(getCredentialRequest, cancellationToken);
+        return await ReturnErrorsAsResult(async () =>
+        {
+            var response = await _androidService.SignInWithGoogleAsync(nonce, null, cancellationToken);
+            return MapGetCredentialResponse(response);
+        });
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInBrowser(CancellationToken cancellationToken)
+    private static CredentialManagerResultDto<CredentialDto> MapGetCredentialResponse(GetCredentialResponse? response)
+    {
+        return response?.Credential switch
+        {
+            null => Failure(CredentialManagerError.NoCredential, "The Credential Manager returned no credential"),
+            PublicKeyCredential publicKeyCredential => CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
+            {
+                PublicKeyCredential = new PublicKeyCredentialDto
+                {
+                    AuthenticationResponseJson = publicKeyCredential.AuthenticationResponseJson
+                }
+            }),
+            PasswordCredential passwordCredential => CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
+            {
+                PasswordCredential = new PasswordCredentialDto
+                {
+                    Id = passwordCredential.Id,
+                    Password = passwordCredential.Password
+                }
+            }),
+            CustomCredential customCredential => MapGoogleIdToken(customCredential),
+            _ => Failure(CredentialManagerError.Failed, $"Unexpected type of credential: {response.Credential.GetType().Name}")
+        };
+    }
+
+    private static CredentialManagerResultDto<CredentialDto> MapGoogleIdToken(CustomCredential customCredential)
     {
         try
         {
-            if (string.IsNullOrEmpty(_options.GoogleServerClientId) ||
-                string.IsNullOrEmpty(_options.Android.GoogleRedirectUri) ||
-                string.IsNullOrEmpty(_options.Android.GoogleCallbackScheme))
+            var googleIdTokenCredential = GoogleIdTokenCredential.CreateFrom(customCredential.Data);
+            return CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
             {
-                return new CredentialManagerResultDto<CredentialDto>
+                GoogleIdTokenCredential = new GoogleIdTokenCredentialDto
                 {
-                    ErrorMessage = "Google Sign-In via browser on Android requires GoogleServerClientId, Android.GoogleRedirectUri, and Android.GoogleCallbackScheme to be configured"
-                };
-            }
-
-            var nonce = Guid.NewGuid().ToString();
-            var authUrl = $"https://accounts.google.com/o/oauth2/v2/auth" +
-                          $"?client_id={Uri.EscapeDataString(_options.GoogleServerClientId)}" +
-                          $"&redirect_uri={Uri.EscapeDataString(_options.Android.GoogleRedirectUri)}" +
-                          $"&response_type=id_token&scope=openid%20email%20profile&nonce={nonce}";
-
-            var result = await WebAuthenticator.Default.AuthenticateAsync(
-                new Uri(authUrl), new Uri(_options.Android.GoogleCallbackScheme));
-
-            var idToken = result.IdToken ?? result.AccessToken;
-            if (string.IsNullOrEmpty(idToken))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Google Sign-In did not return a valid token"
-                };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    GoogleIdTokenCredential = new GoogleIdTokenCredentialDto
-                    {
-                        Id = result.Properties.GetValueOrDefault("email") ?? "",
-                        IdToken = idToken
-                    }
+                    Id = googleIdTokenCredential.Id,
+                    IdToken = googleIdTokenCredential.IdToken,
+                    DisplayName = googleIdTokenCredential.DisplayName,
+                    FamilyName = googleIdTokenCredential.FamilyName,
+                    GivenName = googleIdTokenCredential.GivenName,
+                    ProfilePictureUri = googleIdTokenCredential.ProfilePictureUri?.ToString(),
+                    PhoneNumber = googleIdTokenCredential.PhoneNumber
                 }
-            };
+            });
         }
-        catch (Exception e)
+        catch (GoogleIdTokenParsingException)
         {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
+            return Failure(CredentialManagerError.Failed, "Received an invalid Google ID token response");
         }
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> HandleAppleSignIn(CancellationToken cancellationToken)
+    private static partial CredentialManagerError ClassifyError(Exception exception)
     {
-        try
+        return exception switch
         {
-            if (string.IsNullOrEmpty(_options.AppleServiceId) ||
-                string.IsNullOrEmpty(_options.AppleRedirectUri) ||
-                string.IsNullOrEmpty(_options.Android.AppleCallbackScheme))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In on Android requires AppleServiceId, AppleRedirectUri, and Android.AppleCallbackScheme to be configured"
-                };
-            }
-
-            var state = Guid.NewGuid().ToString();
-            var nonce = Guid.NewGuid().ToString();
-            var authUrl = $"https://appleid.apple.com/auth/authorize" +
-                          $"?client_id={Uri.EscapeDataString(_options.AppleServiceId)}" +
-                          $"&redirect_uri={Uri.EscapeDataString(_options.AppleRedirectUri)}" +
-                          $"&response_type=code%20id_token&scope=name%20email" +
-                          $"&response_mode=fragment&state={state}&nonce={nonce}";
-
-            var result = await WebAuthenticator.Default.AuthenticateAsync(
-                new Uri(authUrl), new Uri(_options.Android.AppleCallbackScheme));
-
-            var returnedState = result.Properties.GetValueOrDefault("state");
-            if (returnedState != state)
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In state mismatch — possible CSRF attack"
-                };
-            }
-
-            var idToken = result.IdToken ?? result.Properties.GetValueOrDefault("id_token");
-            if (string.IsNullOrEmpty(idToken))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Apple Sign-In did not return a valid token"
-                };
-            }
-
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                Data = new CredentialDto
-                {
-                    AppleIdCredential = new AppleIdCredentialDto
-                    {
-                        UserId = result.Properties.GetValueOrDefault("user") ?? "",
-                        IdToken = idToken,
-                        Email = result.Properties.GetValueOrDefault("email")
-                    }
-                }
-            };
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto> { ErrorMessage = e.Message };
-        }
+            GetCredentialCancellationException getCancellationException when IsGoogleReauthFailure(getCancellationException) => CredentialManagerError.Failed,
+            GetCredentialCancellationException or CreateCredentialCancellationException => CredentialManagerError.Cancelled,
+            NoCredentialException => CredentialManagerError.NoCredential,
+            GetCredentialProviderConfigurationException or GetCredentialUnsupportedException => CredentialManagerError.NotSupported,
+            CreateCredentialProviderConfigurationException or CreateCredentialUnsupportedException or CreateCredentialNoCreateOptionException => CredentialManagerError.NotSupported,
+            ClearCredentialProviderConfigurationException or ClearCredentialUnsupportedException => CredentialManagerError.NotSupported,
+            _ => CredentialManagerError.Failed
+        };
     }
 
-    private async Task<CredentialManagerResultDto<CredentialDto>> ProcessGetCredentialRequest(GetCredentialRequest getCredentialRequest, CancellationToken cancellationToken)
+    private static bool IsGoogleReauthFailure(GetCredentialCancellationException exception)
     {
-        try
+        return exception.ErrorMessage?.Contains(GoogleReauthFailedMessage, StringComparison.OrdinalIgnoreCase) ?? false;
+    }
+
+    /// <summary>
+    /// androidx credential exceptions often carry no message, which .NET renders as "Exception of type '...' was
+    /// thrown"; the exception's name says what happened.
+    /// </summary>
+    private static partial string DescribeError(Exception exception)
+    {
+        return exception switch
         {
-            var res = await _credentialManagerAndroidService.GetCredential(getCredentialRequest, cancellationToken);
-            if (res is null || res.Credential is null)
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "No password credential found"
-                };
-            }
+            GetCredentialException getCredentialException => DescribeCredentialError(exception, getCredentialException.ErrorMessage),
+            CreateCredentialException createCredentialException => DescribeCredentialError(exception, createCredentialException.ErrorMessage),
+            ClearCredentialException clearCredentialException => DescribeCredentialError(exception, clearCredentialException.ErrorMessage),
+            _ => exception.Message
+        };
+    }
 
-            if (res.Credential.GetType() == typeof(PublicKeyCredential))
-            {
-                var responseJson = ((PublicKeyCredential)res.Credential).AuthenticationResponseJson;
-
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    Data = new CredentialDto
-                    {
-                        PublicKeyCredential = new PublicKeyCredentialDto
-                        {
-                            AuthenticationResponseJson = responseJson
-                        }
-                    }
-                };
-            }
-            else if (res.Credential.GetType() == typeof(PasswordCredential))
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    Data = new CredentialDto
-                    {
-                        PasswordCredential = new PasswordCredentialDto
-                        {
-                            Id = ((PasswordCredential)res.Credential).Id,
-                            Password = ((PasswordCredential)res.Credential).Password
-                        }
-                    }
-                };
-            }
-            else if (res.Credential.GetType() == typeof(CustomCredential))
-            {
-                try
-                {
-                    var googleIdTokenCredential = GoogleIdTokenCredential.CreateFrom(((CustomCredential)res.Credential).Data);
-
-                    return new CredentialManagerResultDto<CredentialDto>
-                    {
-                        Data = new CredentialDto
-                        {
-                            GoogleIdTokenCredential = new GoogleIdTokenCredentialDto
-                            {
-                                Id = googleIdTokenCredential.Id,
-                                IdToken = googleIdTokenCredential.IdToken,
-                                DisplayName = googleIdTokenCredential.DisplayName,
-                                FamilyName = googleIdTokenCredential.FamilyName,
-                                GivenName = googleIdTokenCredential.GivenName,
-                                ProfilePictureUri = googleIdTokenCredential.ProfilePictureUri?.ToString(),
-                                PhoneNumber = googleIdTokenCredential.PhoneNumber
-                            }
-                        }
-                    };
-                }
-                catch (GoogleIdTokenParsingException)
-                {
-                    return new CredentialManagerResultDto<CredentialDto>
-                    {
-                        ErrorMessage = "Received an invalid Google ID token response"
-                    };
-                }
-            }
-            else
-            {
-                return new CredentialManagerResultDto<CredentialDto>
-                {
-                    ErrorMessage = "Unexpected type of credential"
-                };
-            }
-        }
-        catch (Exception e)
-        {
-            return new CredentialManagerResultDto<CredentialDto>
-            {
-                ErrorMessage = e.Message
-            };
-        }
+    private static string DescribeCredentialError(Exception exception, string? errorMessage)
+    {
+        var name = exception.GetType().Name;
+        return string.IsNullOrEmpty(errorMessage)
+            ? name
+            : $"{name}: {errorMessage}";
     }
 }

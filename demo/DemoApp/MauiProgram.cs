@@ -17,16 +17,7 @@ public static class MauiProgram
 
         builder.Services.AddMauiBlazorWebView();
 
-        builder.Services.AddCredentialManagerService(options =>
-        {
-            // Configure SSO client IDs here when testing SSO flows
-            // options.GoogleServerClientId = "your-google-client-id";
-            // options.Ios.GoogleClientId = "your-google-ios-client-id";
-            // options.Ios.GoogleRedirectUri = "your-redirect-uri";
-
-            // options.AppleServiceId = "your-apple-service-id";
-            // options.AppleRedirectUri = "your-apple-redirect-uri";
-        });
+        builder.Services.AddCredentialManagerService(DemoConfig.Apply);
 
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();

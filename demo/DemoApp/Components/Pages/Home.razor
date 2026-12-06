@@ -2,7 +2,11 @@
 @using Maui.CredentialManager.Services
 @using Maui.CredentialManager.Models
 @using Maui.CredentialManager.Models.Options
+@using System.Security.Cryptography
+@using System.Text
+@using System.Text.Json
 @inject ICredentialManagerService CredentialManager
+@inject CredentialManagerOptions CredentialOptions
 
 
 <div class="demo-root">
@@ -37,18 +41,52 @@
         </button>
     </div>
 
+    <!-- Returning user -->
+    <div class="section">
+        <div class="section-title"><span class="dot"></span> Returning User</div>
+        <button class="btn" disabled="@isLoading" @onclick="GetSavedCredential">
+            @if (isLoading && activeAction == "saved") { <span class="spinner"></span> }
+            Get Saved Credential
+        </button>
+        <button class="btn btn-danger" disabled="@isLoading" @onclick="DeleteSavedCredential">
+            @if (isLoading && activeAction == "delete") { <span class="spinner"></span> }
+            Delete Saved Credential
+        </button>
+    </div>
+
     <!-- SSO Login -->
     <div class="section">
         <div class="section-title"><span class="dot"></span> SSO Login</div>
         <div class="sso-grid">
             @foreach (var provider in Enum.GetValues<SsoProvider>())
             {
-                <div class="sso-option @(selectedProvider == provider ? "active" : "")"
-                     @onclick="() => selectedProvider = provider">
+                <button type="button"
+                        class="sso-option @(selectedProvider == provider ? "active" : "")"
+                        aria-pressed="@(selectedProvider == provider ? "true" : "false")"
+                        @key="provider"
+                        @onclick="() => selectedProvider = provider">
                     @provider
-                </div>
+                </button>
             }
         </div>
+        @if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            <div class="field">
+                <label>@(OperatingSystem.IsIOS() ? "Apple sign-in method" : "Google sign-in method")</label>
+            </div>
+            <div class="sso-grid">
+                @foreach (var authMethod in Enum.GetValues<SsoAuthMethod>())
+                {
+                    <button type="button"
+                            class="sso-option @(SelectedAuthMethod == authMethod ? "active" : "")"
+                            aria-pressed="@(SelectedAuthMethod == authMethod ? "true" : "false")"
+                            @key="authMethod"
+                            @onclick="() => SelectedAuthMethod = authMethod">
+                        @authMethod
+                    </button>
+                }
+            </div>
+        }
         <button class="btn" disabled="@isLoading" @onclick="ContinueSso">
             @if (isLoading && activeAction == "sso") { <span class="spinner"></span> }
             Continue with SSO
@@ -121,8 +159,28 @@
                         <span class="result-value">@resultCredential.GoogleIdTokenCredential.DisplayName</span>
                     </div>
                     <div class="result-row">
+                        <span class="result-key">givenName</span>
+                        <span class="result-value">@resultCredential.GoogleIdTokenCredential.GivenName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">familyName</span>
+                        <span class="result-value">@resultCredential.GoogleIdTokenCredential.FamilyName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">picture</span>
+                        <span class="result-value">@Truncate(resultCredential.GoogleIdTokenCredential.ProfilePictureUri, 40)</span>
+                    </div>
+                    <div class="result-row">
                         <span class="result-key">idToken</span>
                         <span class="result-value">@Truncate(resultCredential.GoogleIdTokenCredential.IdToken, 40)</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">idToken aud</span>
+                        <span class="result-value">@ReadClaim(resultCredential.GoogleIdTokenCredential.IdToken, "aud")</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">nonce is ours</span>
+                        <span class="result-value">@(ReadClaim(resultCredential.GoogleIdTokenCredential.IdToken, "nonce") == requestNonce)</span>
                     </div>
                 }
 
@@ -141,8 +199,32 @@
                         <span class="result-value">@resultCredential.AppleIdCredential.Email</span>
                     </div>
                     <div class="result-row">
+                        <span class="result-key">givenName</span>
+                        <span class="result-value">@resultCredential.AppleIdCredential.GivenName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">familyName</span>
+                        <span class="result-value">@resultCredential.AppleIdCredential.FamilyName</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">realUserStatus</span>
+                        <span class="result-value">@resultCredential.AppleIdCredential.RealUserStatus</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">authorizationCode</span>
+                        <span class="result-value">@Truncate(resultCredential.AppleIdCredential.AuthorizationCode, 40)</span>
+                    </div>
+                    <div class="result-row">
                         <span class="result-key">idToken</span>
                         <span class="result-value">@Truncate(resultCredential.AppleIdCredential.IdToken, 40)</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">idToken aud</span>
+                        <span class="result-value">@ReadClaim(resultCredential.AppleIdCredential.IdToken, "aud")</span>
+                    </div>
+                    <div class="result-row">
+                        <span class="result-key">nonce is ours</span>
+                        <span class="result-value">@(ReadClaim(resultCredential.AppleIdCredential.IdToken, "nonce") == requestNonce)</span>
                     </div>
                 }
 
@@ -174,6 +256,24 @@
     private string resultTimestamp = "";
     private CredentialDto? resultCredential;
 
+    // A real app keeps the random value, sends it to its backend with the ID token and passes only its hash here.
+    private string requestNonce = "";
+
+    private SsoAuthMethod SelectedAuthMethod
+    {
+        get => OperatingSystem.IsIOS() ? CredentialOptions.Ios.AppleAuthMethod : CredentialOptions.Android.GoogleAuthMethod;
+        set
+        {
+            if (OperatingSystem.IsIOS())
+            {
+                CredentialOptions.Ios.AppleAuthMethod = value;
+                return;
+            }
+
+            CredentialOptions.Android.GoogleAuthMethod = value;
+        }
+    }
+
     private async Task SaveCredential()
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
@@ -188,10 +288,7 @@
             var result = await CredentialManager.CreatePasswordCredential(dto, ct);
             resultCredential = null;
 
-            if (result.IsSuccess)
-                SetResult(true, "Credential saved");
-            else
-                SetResult(false, result.ErrorMessage ?? "Unknown error");
+            SetResult(result, "Credential saved");
         });
     }
 
@@ -200,17 +297,28 @@
         await RunAction("get", async ct =>
         {
             var result = await CredentialManager.GetPasswordCredential(ct);
+            resultCredential = result.Data;
+            SetResult(result, "Credential retrieved");
+        });
+    }
 
-            if (result.IsSuccess && result.Data is not null)
-            {
-                resultCredential = result.Data;
-                SetResult(true, "Credential retrieved");
-            }
-            else
-            {
-                resultCredential = null;
-                SetResult(false, result.ErrorMessage ?? "No credential found");
-            }
+    private async Task GetSavedCredential()
+    {
+        await RunAction("saved", async ct =>
+        {
+            requestNonce = CreateNonce();
+            var result = await CredentialManager.GetSavedCredential(requestNonce, ct);
+            resultCredential = result.Data;
+            SetResult(result, "Saved credential retrieved");
+        });
+    }
+
+    private async Task DeleteSavedCredential()
+    {
+        await RunAction("delete", async ct =>
+        {
+            var result = await CredentialManager.DeleteSavedCredential(ct);
+            SetResult(result, "Saved credential deleted");
         });
     }
 
@@ -218,18 +326,10 @@
     {
         await RunAction("sso", async ct =>
         {
-            var result = await CredentialManager.ContinueWithSso(selectedProvider, ct);
-
-            if (result.IsSuccess && result.Data is not null)
-            {
-                resultCredential = result.Data;
-                SetResult(true, "SSO completed");
-            }
-            else
-            {
-                resultCredential = null;
-                SetResult(false, result.ErrorMessage ?? "SSO failed");
-            }
+            requestNonce = CreateNonce();
+            var result = await CredentialManager.ContinueWithSso(selectedProvider, requestNonce, ct);
+            resultCredential = result.Data;
+            SetResult(result, "SSO completed");
         });
     }
 
@@ -240,10 +340,7 @@
             var result = await CredentialManager.ClearCredentialState(ct);
             resultCredential = null;
 
-            if (result.IsSuccess)
-                SetResult(true, "Credential state cleared");
-            else
-                SetResult(false, result.ErrorMessage ?? "Clear failed");
+            SetResult(result, "Credential state cleared");
         });
     }
 
@@ -269,6 +366,16 @@
         }
     }
 
+    private void SetResult<TData>(CredentialManagerResultDto<TData> result, string successMessage)
+    {
+        SetResult(result.IsSuccess, result.IsSuccess ? successMessage : $"{result.Error}: {result.ErrorMessage}");
+    }
+
+    private static string CreateNonce()
+    {
+        return Convert.ToHexStringLower(SHA256.HashData(RandomNumberGenerator.GetBytes(32)));
+    }
+
     private void SetResult(bool success, string message)
     {
         isSuccess = success;
@@ -278,6 +385,22 @@
 
     private static string MaskPassword(string pwd) =>
         pwd.Length <= 2 ? "**" : pwd[0] + new string('*', pwd.Length - 2) + pwd[^1];
+
+    // Shows which client the token was issued for; a backend must verify the signature before trusting any claim.
+    private static string ReadClaim(string? jwt, string claim)
+    {
+        var parts = jwt?.Split('.');
+        if (parts is null || parts.Length < 2)
+        {
+            return "-";
+        }
+
+        var payload = parts[1].Replace('-', '+').Replace('_', '/');
+        payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+        using var document = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+        var isClaimPresent = document.RootElement.TryGetProperty(claim, out var value);
+        return isClaimPresent ? value.ToString() : "-";
+    }
 
     private static string Truncate(string? value, int max) =>
         string.IsNullOrEmpty(value) ? "-"

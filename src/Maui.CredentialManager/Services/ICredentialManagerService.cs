@@ -1,60 +1,86 @@
 using Maui.CredentialManager.Models;
-using Maui.CredentialManager.Models.Options;
 
 namespace Maui.CredentialManager.Services;
 
 /// <summary>
-/// Provides cross-platform credential management operations for Android and iOS.
+/// Platform-independent credential operations supported on every platform. This is the portable
+/// intersection and returns only DTOs. For the full native surface (Android account filtering,
+/// prepare/settings intent, passkeys; iOS Apple-ID credential state, system password picker,
+/// Keychain access, passkeys) inject the concrete <c>CredentialManagerAndroidService</c> or
+/// <c>CredentialManagerIosService</c> directly inside a platform guard.
 /// </summary>
 public interface ICredentialManagerService
 {
     /// <summary>
-    /// Stores a password credential in the platform's credential manager.
-    /// On Android uses Credential Manager API, on iOS uses Keychain Services.
-    /// Note: On iOS, <see cref="GetPasswordCredential(CancellationToken)"/> uses ASAuthorizationPasswordProvider
-    /// which reads from the same Keychain store — the different APIs are the standard iOS pattern.
+    /// Stores a username/password credential. Android asks the user whether to save it to their password provider.
+    /// iOS writes it to the app's Keychain without asking, replacing the one stored before, and gives it back only
+    /// after Face ID, Touch ID or the passcode.
     /// </summary>
-    /// <param name="passwordCredential">The username and password to store.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A result indicating success or containing an error message.</returns>
     Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
         PasswordCredentialDto passwordCredential, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Retrieves a stored password credential using default options.
+    /// Retrieves a stored password credential. On Android this opens the Credential Manager selector with the saved
+    /// passwords. On iOS this reads the app's own Keychain entry (no Associated Domains entitlement required) after
+    /// Face ID, Touch ID or the passcode; for the iOS system saved-password picker, inject
+    /// <c>CredentialManagerIosService</c> and call its system-password method.
     /// </summary>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A result containing the credential or an error message.</returns>
     Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Retrieves a stored password credential with the specified options.
+    /// <see cref="GetSavedCredential(string?, CancellationToken)"/> with a random nonce.
     /// </summary>
-    /// <param name="options">Options controlling credential retrieval behavior such as auto-select and filtering.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A result containing the credential or an error message.</returns>
-    Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
-        GetPasswordCredentialOptionsDto options, CancellationToken cancellationToken);
+    Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
+        CancellationToken cancellationToken);
 
     /// <summary>
-    /// Initiates a Single Sign-On flow with the specified provider.
-    /// <see cref="SsoProvider.PlatformDefault"/> resolves to Google on Android and Apple on iOS.
-    /// Auth method per provider: Google on Android is configurable (native/browser via <see cref="CredentialManagerOptions.Android"/>),
-    /// Apple on iOS is configurable (native/browser via <see cref="CredentialManagerOptions.Ios"/>).
-    /// Google on iOS and Apple on Android are always browser-based (no native SDK available).
+    /// Offers a returning user the account they used in this app before, and shows no UI when there is none
+    /// (<see cref="CredentialManagerError.NoCredential"/>).
+    /// <para>Android offers the saved passwords and the Google accounts that signed in to this app; a single Google
+    /// account signs in without a tap unless <see cref="ClearCredentialState"/> was called since.</para>
+    /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/> and the native Sign in
+    /// with Apple. Both survive reinstalling the app.</para>
     /// </summary>
-    /// <param name="provider">The SSO provider to authenticate with.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A result containing the SSO credential (Google ID token or Apple ID) or an error message.</returns>
+    /// <param name="nonce">See <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
+        string? nonce, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/> with a random nonce, which the backend cannot check.
+    /// </summary>
     Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
         SsoProvider provider, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Clears all stored credential state from the platform's credential manager.
+    /// Initiates a Single Sign-On flow. <see cref="SsoProvider.PlatformDefault"/> resolves to Google
+    /// on Android and Apple on iOS. Google is native on Android / browser on iOS; Apple is native on
+    /// iOS / browser on Android.
     /// </summary>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A result indicating success or containing an error message.</returns>
+    /// <param name="provider">Who signs the user in.</param>
+    /// <param name="nonce">
+    /// Returned unchanged in the ID token's <c>nonce</c> claim; a random one when null. To make a stolen ID token useless,
+    /// pass the SHA-256 hash of a random value, send that value to the backend with the token and have the backend
+    /// compare its hash with the claim.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the sign-in.</param>
+    Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
+        SsoProvider provider, string? nonce, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Call it when the user signs out. Android's credential providers forget the sign-in, so
+    /// <see cref="GetSavedCredential(string?, CancellationToken)"/> does not sign the user straight back in; stored
+    /// credentials are kept. iOS has nothing to forget, as it always asks the user, so there it does nothing.
+    /// </summary>
     Task<CredentialManagerResultDto<bool>> ClearCredentialState(
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes what <see cref="GetSavedCredential(string?, CancellationToken)"/> offers, for example a password the
+    /// server no longer accepts. iOS only: on Android the user's password provider owns the credentials and an app
+    /// cannot delete them (<see cref="CredentialManagerError.NotSupported"/>).
+    /// </summary>
+    Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
         CancellationToken cancellationToken);
 }

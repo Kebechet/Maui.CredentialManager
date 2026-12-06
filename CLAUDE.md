@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Android → `androidx.credentials` Credential Manager + Google Identity
 - iOS → Keychain Services + `AuthenticationServices` (ASAuthorization)
-- macOS / Windows → stub implementations that always return an `ErrorMessage` ("not supported")
+- macOS / Windows → stub implementations that always return `NotSupported`
 
 Target frameworks: `net10.0-android`, `net10.0-ios`, `net10.0-maccatalyst`, plus `net10.0-windows10.0.19041.0` (Windows TFM only added when building on Windows).
 
@@ -31,41 +31,54 @@ dotnet pack src/Maui.CredentialManager/Maui.CredentialManager.csproj --configura
 dotnet workload install maui
 ```
 
-CI (`.github/workflows/build.yml`) runs on `macos-latest` because iOS/MacCatalyst TFMs require macOS. Building all TFMs locally on Windows skips the Apple targets. **Publishing** is manual (`workflow_dispatch` on `publish.yml`); it reads `<Version>` from the csproj, pushes to NuGet + GitHub Packages, and creates a GitHub release `v<version>`. Bump `<Version>` in `Maui.CredentialManager.csproj` to release.
+### CI/CD (`.github/workflows/`)
+
+Three workflows, modelled on the other Kebechet NuGet libraries (`Maui.Health`, `Maui.MicrosoftClarity`):
+
+- **`pr-build.yml`** — on every PR to `main` (and `workflow_dispatch`): a `test` job (ubuntu) and a `build` job (`windows-latest`, installs `maui-android/-ios/-maccatalyst/-windows`, builds the csproj across all TFMs). The library compiles all TFMs — including `net10.0-ios`/`-maccatalyst` — on Windows because a library build doesn't need the native link step, so the windows build job is the iOS/MacCatalyst verification gate.
+- **`release-please.yml`** — on push to `main`: [release-please](https://github.com/googleapis/release-please) reads Conventional Commits and maintains a release PR. Merging it bumps `<Version>` in `Maui.CredentialManager.csproj` (via the `<!-- x-release-please-version -->` marker), updates `CHANGELOG.md`, tags `v<version>`, and creates the GitHub release. Config: `release-please-config.json` + `.release-please-manifest.json`.
+- **`publish.yml`** — manual (`workflow_dispatch`) only: builds, packs, and pushes to NuGet + GitHub Packages. It does **not** create a GitHub release (release-please owns that). Run it after the release PR merges. NuGet authenticates through trusted publishing (`NuGet/login`, no API key secret); the nuget.org policy is bound to the file name `publish.yml`, so renaming the file stops publishing until the policy is updated.
+
+**Commit messages must follow Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`, `ci:`, `build:`, `perf:`, `deps:`) — release-please derives the version bump and changelog from them.
 
 ### Tests
 
-The build workflow runs `dotnet test` and collects coverage, but `tests/Maui.CredentialManagers.Tests` currently has no source files and is not referenced by `src/Maui.CredentialManager.slnx`, so no tests actually execute yet. If you add tests, wire the test project into the solution.
+`tests/Maui.CredentialManagers.Tests` has no source files yet and isn't in `src/Maui.CredentialManager.slnx`. The `pr-build.yml` `test` job skips gracefully until a project exists at `tests/Maui.CredentialManagers.Tests/Maui.CredentialManagers.Tests.csproj`; create it there to auto-enable the job.
 
 ## Architecture
 
-### Partial-class-per-platform pattern
+### Partial-class-per-platform pattern: wrapper vs. platform services
 
-`CredentialManagerService` is a single `partial class` whose implementation is split across files, with the MAUI build system compiling only the one matching the current TFM:
+The library uses two distinct layers:
 
-- `Services/CredentialManagerService.cs` — shared partial: holds `_options` field and declares the `partial` method signatures.
-- `Services/ICredentialManagerService.cs` — the public contract consumers depend on. XML docs here are the source of truth for per-platform behavior.
-- `Platforms/Android/Services/CredentialManagerService.cs` — Android impl + Android-only constructor.
-- `Platforms/iOS/Services/CredentialManagerService.cs` — iOS impl + iOS-only constructor.
-- `Platforms/MacCatalyst/Services/CredentialManagerService.cs` and `Platforms/Windows/Services/CredentialManagerService.cs` — stub impls + options-only constructor.
+**Wrapper layer (platform-independent):**
+- `CredentialManagerService` — `partial class : ICredentialManagerService`. The platform-independent wrapper exposing only the cross-platform subset. Each platform partial (`Platforms/{Android,iOS,MacCatalyst,Windows}/Services/CredentialManagerService.cs`) maps native results → DTOs. Constructor signature: `(CredentialManager{Android,Ios}Service platformService, CredentialManagerOptions options)` on iOS/Android; options-only on unsupported platforms.
+- `ICredentialManagerService` — the intersection contract. Declares save/get password, SSO, returning users (`GetSavedCredential`), clear state. XML docs here document per-platform behavior and semantic divergences (iOS `GetPasswordCredential` = Keychain-direct access, not password manager picker; `ClearCredentialState` does nothing on iOS; `DeleteSavedCredential` is iOS only).
 
-Because each platform file defines its own constructor, `IServiceCollectionExtensions.AddCredentialManagerService` uses `#if ANDROID / #elif IOS / #else` to construct the right one. **If you add or change a public method, you must update all five platform files plus the interface** or the build breaks on at least one TFM.
+**Platform service layer (fully platform-dependent, native returns):**
+- `CredentialManagerAndroidService` (`Platforms/Android/Services/CredentialManagerAndroidService.cs`) — wraps `AndroidX.Credentials.CredentialManager` (1.6). Exposes the full native surface: passwords, Sign in with Google, passkeys (incl. conditional create), Restore Credentials, the Signal API, digital credentials, prepare + pending-handle get (API 34), settings intent, plus raw `GetCredentialAsync`/`CreateCredentialAsync`/`SignalCredentialStateAsync`/`ClearCredentialStateAsync` overloads taking the native request. Returns native types (`GetCredentialResponse`, etc.). `CredentialManager` is created over the **application context**; the current Activity is read from `Platform.CurrentActivity` on every UI call and never stored, because the Activity is recreated under the service. API-34-only members carry `[SupportedOSPlatform("android34.0")]`, so callers get CA1416 instead of a runtime crash.
+- `CredentialManagerIosService` (`Platforms/iOS/Services/CredentialManagerIosService.cs`) — wraps Keychain + ASAuthorization. Exposes the full native surface: `CreatePasskeyAsync`, `GetPasskeyAsync`, `GetAppleIdCredentialStateAsync`, `PerformPasswordRequestAsync` (system picker), `StorePassword`, etc. Returns native types.
 
-The platform `CredentialManagerService` orchestrates and shapes results; the actual native calls live in lower-level services it depends on:
-- `Platforms/Android/Services/CredentialManagerAndroidService.cs` — wraps `AndroidX.Credentials.CredentialManager`.
-- `Platforms/iOS/Services/CredentialManagerIosService.cs` — Keychain (`SecKeyChain`) + ASAuthorization bridge.
+Injected directly inside `#if ANDROID / #elif IOS` guards as the escape hatch for full native feature access.
+
+**DTO mapping:**
+The wrapper consumes the platform services and maps their native results to DTOs (e.g., `CredentialManagerAndroidService.GetCredentialAsync` → wrapper's `GetPasswordCredential`).
 
 ### Result pattern — methods don't throw
 
-Every public method returns `CredentialManagerResultDto<T>` with `Data`, `ErrorMessage`, and `IsSuccess` (true when `ErrorMessage` is empty). Implementations wrap their bodies in try/catch and convert exceptions/missing-config into `ErrorMessage` rather than throwing. Preserve this — callers branch on `IsSuccess`, not exceptions.
+Every public method returns `CredentialManagerResultDto<T>` with `Data`, `Error` (`CredentialManagerError`), `ErrorMessage` for logs, and `IsSuccess` (true when `Error` is null). Implementations run through `ReturnErrorsAsResult`, which turns exceptions into an `Error` by each platform's `ClassifyError`. Preserve this — callers branch on `Error`, not on exceptions or message texts.
 
 ### Android callback → Task bridge
 
-`androidx.credentials` uses Java-style async callbacks. These are adapted to `Task` via `CallbackBase<TResult,TException>` (wraps a `TaskCompletionSource`, registers cancellation) and its concrete subclasses `CredentialManagerCallback` / `CredentialManagerVoidCallback`. **Note:** these concrete callbacks live in the legacy namespace `SatisFIT.Client.App.Platforms.Android.Services.Test` (carried over from the original project) — keep that in mind when searching; don't "fix" it casually.
+`androidx.credentials` uses Java-style async callbacks. These are adapted to `Task` via `CallbackBase<TResult,TException>` / `VoidCallbackBase<TException>` (wrap a `TaskCompletionSource`, register cancellation and dispose the registration once the call completes) and their concrete subclasses `CredentialManagerCallback` / `CredentialManagerVoidCallback`. Every call goes through `RunAsync` / `RunWithoutResultAsync` in the Android service, which also hands the native call a `CancellationSignal` tied to the token: that signal is what closes the Credential Manager UI on cancel, the `TaskCompletionSource` alone only abandons the await. Signal API calls take no `CancellationSignal` upstream, so cancelling them only stops waiting.
 
 ### iOS delegate → Task bridge
 
-ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegate.cs` bridges the controller delegate callbacks into an awaitable `Task<ASAuthorization>`. Note that on iOS, saving a password uses Keychain `SecKeyChain.Add` while reading uses `ASAuthorizationPasswordProvider` — different APIs over the same Keychain store; this is the standard iOS pattern, not a bug.
+ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegate.cs` bridges the controller delegate callbacks into an awaitable `Task<ASAuthorization>`. Controllers are created and started on the main thread.
+
+### iOS Keychain
+
+The wrapper keeps one password per app (`SecKind.InternetPassword`, `KeychainServer`) behind `UserPresence`, so reading it blocks its thread on the Face ID / Touch ID / passcode prompt and runs off the main thread. Saving deletes and adds, because updating such an entry would prompt. `LastSignInStore` keeps an unprotected entry saying whether the last sign-in was the password or the native Apple one: iOS has no API that offers only existing accounts, so `GetSavedCredential` needs it to know what to ask for. `ASAuthorizationPasswordProvider` (the system picker) is a separate store and only on `CredentialManagerIosService`.
 
 ### SSO model
 
@@ -73,11 +86,20 @@ ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegat
 - Android: Google is `Native` by default (Credential Manager); Apple is always `Browser` (no native Apple SDK on Android) — `AppleAuthMethod` has no setter.
 - iOS: Apple is `Native` by default (ASAuthorization); Google is always `Browser` (no native Google SDK here) — `GoogleAuthMethod` has no setter.
 
-Browser flows go through MAUI `WebAuthenticator` against Google/Apple OAuth endpoints and validate the `state` parameter to guard against CSRF. Config lives in `Models/Options/CredentialManagerOptions.cs` (shared `GoogleServerClientId`/`AppleServiceId`/`AppleRedirectUri` plus nested `Android` / `Ios` option objects for redirect URIs, callback schemes, and per-platform auth methods).
+Browser flows live in `Services/Browser/BrowserSignIn.cs`, shared by both platforms, and go through MAUI `WebAuthenticator`. They check `state` (CSRF) and the ID token's `nonce`, which is the caller's or a random one. The wrapper calls them through `ReturnErrorsAsResult`, which turns any exception into an `Error` (the user closing the browser is `Cancelled`).
+- **Apple (both platforms) and Google on Android** redirect only to https, so they use `response_mode=form_post` to a relay endpoint on the app's server (`AppleRedirectUri` / `Android.GoogleRedirectUri`), which 302-redirects to `BrowserCallbackUri` with the posted fields as query parameters. `demo/SignInRelay/SignInRelay.cs` is the reference relay. Android needs a `WebAuthenticatorCallbackActivity` subclass for the callback scheme in the app; iOS needs nothing (`ASWebAuthenticationSession` catches its own scheme, no `CFBundleURLTypes`).
+- **Google on iOS** uses the iOS client (`Ios.GoogleClientId`) with its reversed-client-ID redirect, authorization code + PKCE and a token exchange without a secret. Its ID tokens have the iOS client as `aud`; every Android Google token has the web client (`GoogleServerClientId`).
+- **Native Apple on iOS** (`CredentialManagerIosService.PerformAppleSignInAsync`) takes an optional nonce. Cancelling the token ends the call, but iOS ignores `ASAuthorizationController.Cancel` for Sign in with Apple, so the sheet stays until the user closes it.
+
+Config lives in `Models/Options/CredentialManagerOptions.cs`. Every sign-in flow was verified on devices (Pixel 6 / Samsung A53, iPhone SE on iOS 27) against the demo, whose sign-in IDs live in the gitignored `demo/DemoApp/DemoConfig.Local.cs` (see `demo/DemoApp/README.md`).
 
 ### DI lifetime
 
-Services are registered `AddScoped` (not singleton). The interface `ICredentialManagerService` resolves to a `CredentialManagerService` built with the platform's low-level service + the configured `CredentialManagerOptions` singleton.
+Everything is registered `AddSingleton`: the options, the platform service and `ICredentialManagerService`. Both platform services hold nothing but the options (no Activity, no view controller), so one instance serves the app. Each TFM's `CredentialManagerService` partial has exactly one constructor, which is what lets DI build it without a factory; don't add a second public one.
+
+### Android dependencies
+
+`androidx.credentials` 1.6 needs `minSdk` 23, hence `SupportedOSPlatformVersion` 23 for Android. The GoogleId binding (`Xamarin.Google.Android.Libraries.Identity.GoogleId`, namespace `Google.Android.Libraries.Identity.GoogleId`) is referenced directly because the code uses its types. When bumping the credentials bindings, rebuild and check for `NU1608`: MAUI pins older `-Ktx` packages than the AndroidX packages credentials pulls in, and the csproj aligns them explicitly. Build the demo app for Android too, since a `-Ktx` older than its core package only fails at dexing in an app (`... is defined multiple times`), never in the library build.
 
 ### Global usings
 

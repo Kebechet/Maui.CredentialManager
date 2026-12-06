@@ -13,12 +13,58 @@ public partial class CredentialManagerService : ICredentialManagerService
     public partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
         CancellationToken cancellationToken);
 
-    public partial Task<CredentialManagerResultDto<CredentialDto>> GetPasswordCredential(
-        GetPasswordCredentialOptionsDto getPasswordCredentialOptionsDto, CancellationToken cancellationToken);
+    public Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
+        CancellationToken cancellationToken)
+    {
+        return GetSavedCredential(null, cancellationToken);
+    }
+
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
+        string? nonce, CancellationToken cancellationToken);
+
+    public Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
+        SsoProvider provider, CancellationToken cancellationToken)
+    {
+        return ContinueWithSso(provider, null, cancellationToken);
+    }
 
     public partial Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
-        SsoProvider provider, CancellationToken cancellationToken);
+        SsoProvider provider, string? nonce, CancellationToken cancellationToken);
 
     public partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(
         CancellationToken cancellationToken);
+
+    public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Names the platform's own exceptions. Cancelled tasks are handled before it.
+    /// </summary>
+    private static partial CredentialManagerError ClassifyError(Exception exception);
+
+    private static partial string DescribeError(Exception exception);
+
+    /// <summary>
+    /// Turns any exception into <see cref="CredentialManagerResultDto{TData}.Error"/>, so the wrapper never throws.
+    /// </summary>
+    private static async Task<CredentialManagerResultDto<TData>> ReturnErrorsAsResult<TData>(Func<Task<CredentialManagerResultDto<TData>>> run)
+    {
+        try
+        {
+            return await run();
+        }
+        catch (OperationCanceledException e)
+        {
+            return CredentialManagerResultDto<TData>.Failure(CredentialManagerError.Cancelled, e.Message);
+        }
+        catch (Exception e)
+        {
+            return CredentialManagerResultDto<TData>.Failure(ClassifyError(e), DescribeError(e));
+        }
+    }
+
+    private static CredentialManagerResultDto<CredentialDto> Failure(CredentialManagerError error, string errorMessage)
+    {
+        return CredentialManagerResultDto<CredentialDto>.Failure(error, errorMessage);
+    }
 }
