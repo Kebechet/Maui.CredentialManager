@@ -43,6 +43,8 @@
             </array>
         </dict>
     </dict>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Signs you in with the password saved on this iPhone.</string>
     <key>XSAppIconAssets</key>
     <string>Assets.xcassets/appicon.appiconset</string>
 </dict>

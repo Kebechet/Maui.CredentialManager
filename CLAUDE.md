@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Android → `androidx.credentials` Credential Manager + Google Identity
 - iOS → Keychain Services + `AuthenticationServices` (ASAuthorization)
-- macOS / Windows → stub implementations that always return an `ErrorMessage` ("not supported")
+- macOS / Windows → stub implementations that always return `NotSupported`
 
 Target frameworks: `net10.0-android`, `net10.0-ios`, `net10.0-maccatalyst`, plus `net10.0-windows10.0.19041.0` (Windows TFM only added when building on Windows).
 
@@ -53,7 +53,7 @@ The library uses two distinct layers:
 
 **Wrapper layer (platform-independent):**
 - `CredentialManagerService` — `partial class : ICredentialManagerService`. The platform-independent wrapper exposing only the cross-platform subset. Each platform partial (`Platforms/{Android,iOS,MacCatalyst,Windows}/Services/CredentialManagerService.cs`) maps native results → DTOs. Constructor signature: `(CredentialManager{Android,Ios}Service platformService, CredentialManagerOptions options)` on iOS/Android; options-only on unsupported platforms.
-- `ICredentialManagerService` — the intersection contract. Declares save/get password, SSO, clear state. XML docs here document per-platform behavior and semantic divergences (iOS `GetPasswordCredential` = Keychain-direct access, not password manager picker; `ClearCredentialState` differs semantically between platforms).
+- `ICredentialManagerService` — the intersection contract. Declares save/get password, SSO, returning users (`GetSavedCredential`), clear state. XML docs here document per-platform behavior and semantic divergences (iOS `GetPasswordCredential` = Keychain-direct access, not password manager picker; `ClearCredentialState` does nothing on iOS; `DeleteSavedCredential` is iOS only).
 
 **Platform service layer (fully platform-dependent, native returns):**
 - `CredentialManagerAndroidService` (`Platforms/Android/Services/CredentialManagerAndroidService.cs`) — wraps `AndroidX.Credentials.CredentialManager` (1.6). Exposes the full native surface: passwords, Sign in with Google, passkeys (incl. conditional create), Restore Credentials, the Signal API, digital credentials, prepare + pending-handle get (API 34), settings intent, plus raw `GetCredentialAsync`/`CreateCredentialAsync`/`SignalCredentialStateAsync`/`ClearCredentialStateAsync` overloads taking the native request. Returns native types (`GetCredentialResponse`, etc.). `CredentialManager` is created over the **application context**; the current Activity is read from `Platform.CurrentActivity` on every UI call and never stored, because the Activity is recreated under the service. API-34-only members carry `[SupportedOSPlatform("android34.0")]`, so callers get CA1416 instead of a runtime crash.
@@ -66,7 +66,7 @@ The wrapper consumes the platform services and maps their native results to DTOs
 
 ### Result pattern — methods don't throw
 
-Every public method returns `CredentialManagerResultDto<T>` with `Data`, `ErrorMessage`, and `IsSuccess` (true when `ErrorMessage` is empty). Implementations wrap their bodies in try/catch and convert exceptions/missing-config into `ErrorMessage` rather than throwing. Preserve this — callers branch on `IsSuccess`, not exceptions.
+Every public method returns `CredentialManagerResultDto<T>` with `Data`, `Error` (`CredentialManagerError`), `ErrorMessage` for logs, and `IsSuccess` (true when `Error` is null). Implementations run through `ReturnErrorsAsResult`, which turns exceptions into an `Error` by each platform's `ClassifyError`. Preserve this — callers branch on `Error`, not on exceptions or message texts.
 
 ### Android callback → Task bridge
 
@@ -74,7 +74,11 @@ Every public method returns `CredentialManagerResultDto<T>` with `Data`, `ErrorM
 
 ### iOS delegate → Task bridge
 
-ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegate.cs` bridges the controller delegate callbacks into an awaitable `Task<ASAuthorization>`. Note that on iOS, saving a password uses Keychain `SecKeyChain.Add` while reading uses `ASAuthorizationPasswordProvider` — different APIs over the same Keychain store; this is the standard iOS pattern, not a bug.
+ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegate.cs` bridges the controller delegate callbacks into an awaitable `Task<ASAuthorization>`. Controllers are created and started on the main thread.
+
+### iOS Keychain
+
+The wrapper keeps one password per app (`SecKind.InternetPassword`, `KeychainServer`) behind `UserPresence`, so reading it blocks its thread on the Face ID / Touch ID / passcode prompt and runs off the main thread. Saving deletes and adds, because updating such an entry would prompt. `LastSignInStore` keeps an unprotected entry saying whether the last sign-in was the password or the native Apple one: iOS has no API that offers only existing accounts, so `GetSavedCredential` needs it to know what to ask for. `ASAuthorizationPasswordProvider` (the system picker) is a separate store and only on `CredentialManagerIosService`.
 
 ### SSO model
 
@@ -82,7 +86,7 @@ ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegat
 - Android: Google is `Native` by default (Credential Manager); Apple is always `Browser` (no native Apple SDK on Android) — `AppleAuthMethod` has no setter.
 - iOS: Apple is `Native` by default (ASAuthorization); Google is always `Browser` (no native Google SDK here) — `GoogleAuthMethod` has no setter.
 
-Browser flows live in `Services/Browser/BrowserSignIn.cs`, shared by both platforms, and go through MAUI `WebAuthenticator`. They check `state` (CSRF) and the ID token's `nonce`. The wrapper calls them through `ReturnErrorsAsResult`, which turns any exception (including the user closing the browser) into `ErrorMessage`.
+Browser flows live in `Services/Browser/BrowserSignIn.cs`, shared by both platforms, and go through MAUI `WebAuthenticator`. They check `state` (CSRF) and the ID token's `nonce`, which is the caller's or a random one. The wrapper calls them through `ReturnErrorsAsResult`, which turns any exception into an `Error` (the user closing the browser is `Cancelled`).
 - **Apple (both platforms) and Google on Android** redirect only to https, so they use `response_mode=form_post` to a relay endpoint on the app's server (`AppleRedirectUri` / `Android.GoogleRedirectUri`), which 302-redirects to `BrowserCallbackUri` with the posted fields as query parameters. `demo/SignInRelay/SignInRelay.cs` is the reference relay. Android needs a `WebAuthenticatorCallbackActivity` subclass for the callback scheme in the app; iOS needs nothing (`ASWebAuthenticationSession` catches its own scheme, no `CFBundleURLTypes`).
 - **Google on iOS** uses the iOS client (`Ios.GoogleClientId`) with its reversed-client-ID redirect, authorization code + PKCE and a token exchange without a secret. Its ID tokens have the iOS client as `aud`; every Android Google token has the web client (`GoogleServerClientId`).
 - **Native Apple on iOS** (`CredentialManagerIosService.PerformAppleSignInAsync`) takes an optional nonce. Cancelling the token ends the call, but iOS ignores `ASAuthorizationController.Cancel` for Sign in with Apple, so the sheet stays until the user closes it.

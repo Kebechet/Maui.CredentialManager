@@ -56,23 +56,59 @@ var result = await CredentialManagerService.GetPasswordCredential(cancellationTo
 
 // SSO (Google on Android, Apple on iOS by default)
 var ssoResult = await CredentialManagerService.ContinueWithSso(
-    SsoProvider.PlatformDefault, cancellationToken);
+    SsoProvider.PlatformDefault, nonce, cancellationToken);
 
-// Clear credential state
+// Offer a returning user the account they used before
+var savedResult = await CredentialManagerService.GetSavedCredential(nonce, cancellationToken);
+
+// The user signed out
 await CredentialManagerService.ClearCredentialState(cancellationToken);
 ```
+
+Nothing throws. A result without `IsSuccess` says why in `Error`, so an app can tell a user who changed their mind from
+a failure; `ErrorMessage` is for logs.
+
+| `Error` | Meaning |
+|---------|---------|
+| `Cancelled` | the user closed the UI, or the app cancelled the token |
+| `NoCredential` | there is nothing saved to offer |
+| `NotConfigured` | an option this call needs is not set |
+| `NotSupported` | the platform or the device cannot do it |
+| `Failed` | anything else |
+
+### Nonce
+
+An ID token alone proves who the user is, so whoever gets hold of one can sign in with it. Pass a nonce to prevent that:
+
+1. The app makes a random value and passes its SHA-256 hash as `nonce`. It comes back in the ID token's `nonce` claim.
+2. The app sends the ID token **and the random value** to the backend.
+3. The backend verifies the token and compares the claim with the hash of the value it got. A stolen token does not say
+   what that value was.
+
+### Returning users
+
+`GetSavedCredential` offers the account the user had in this app and shows nothing when there is none, so it can run as
+soon as a sign-in page opens.
+
+- **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
+  account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
+- **iOS** offers the last of the password saved by `CreatePasswordCredential` and the native Sign in with Apple. The
+  password is protected by Face ID, Touch ID or the passcode: add `NSFaceIDUsageDescription` to `Info.plist` and set
+  `options.Ios.PasswordAccessReason`. Both survive reinstalling the app. `DeleteSavedCredential` removes them, for
+  example when the server no longer accepts the password.
 
 ### Accessing platform-specific features
 
 `ICredentialManagerService` is the portable wrapper — it exposes only the cross-platform subset
-(save/get password, SSO, clear state) and returns DTOs. For the full native surface, inject the
-fully platform-dependent service inside a platform guard. These return native iOS/Android types:
+(save/get password, SSO, returning users, clear state) and returns DTOs. For the full native surface, inject the
+fully platform-dependent service inside a platform guard, in C# code (Razor does not support `#if` around `@inject`).
+These return native iOS/Android types:
 
 ```csharp
 #if ANDROID
-@inject CredentialManagerAndroidService CredentialManager
+var credentialManager = serviceProvider.GetRequiredService<CredentialManagerAndroidService>();
 #elif IOS
-@inject CredentialManagerIosService CredentialManager
+var credentialManager = serviceProvider.GetRequiredService<CredentialManagerIosService>();
 #endif
 ```
 
@@ -90,11 +126,12 @@ fully platform-dependent service inside a platform guard. These return native iO
 | Sign-out | `ClearCredentialStateAsync` |
 | Raw | `GetCredentialAsync(GetCredentialRequest)`, `CreateCredentialAsync(CreateCredentialRequest)`, `SignalCredentialStateAsync(SignalCredentialStateRequest)`, `ClearCredentialStateAsync(ClearCredentialStateRequest)` |
 
-Cancelling the `CancellationToken` closes the Credential Manager UI.
+Cancelling the `CancellationToken` ends the call. On Android 14+ it also closes the Credential Manager UI; on older
+versions the UI stays until the user closes it.
 
 **iOS** (`CredentialManagerIosService`): `GetAppleIdCredentialStateAsync`, `PerformPasswordRequestAsync`
 (system picker), `PerformAppleSignInAsync`, `CreatePasskeyAsync`, `GetPasskeyAsync`, and Keychain access
-(`StorePassword`, `RetrievePassword`, `RemovePasswords`).
+(`StorePassword`, `RetrievePasswordAsync`, `RemovePasswords`).
 
 All services are singletons, and the wrapper delegates to the same platform service instance you inject.
 
@@ -123,11 +160,14 @@ the result to the relay (`response_mode=form_post`), and the relay answers with 
 in that POST, and only on the first authorization; the email is also in every ID token.
 
 ```csharp
-app.MapPost("/signin-relay", async (HttpRequest request) =>
+app.MapPost("/signin-relay", async (HttpRequest request, HttpResponse response) =>
 {
     var form = await request.ReadFormAsync();
     var fields = form.Select(x => KeyValuePair.Create(x.Key, (string?)x.Value.ToString()));
-    return Results.Redirect($"com.myapp://auth{QueryString.Create(fields)}");
+
+    // Not Results.Redirect: it logs the URL, and this one holds the ID token
+    response.Headers.CacheControl = "no-store";
+    response.Redirect($"com.myapp://auth{QueryString.Create(fields)}");
 });
 ```
 
@@ -141,8 +181,8 @@ Register the relay URL as:
 iOS Google needs no relay: it uses the iOS client (`Ios.GoogleClientId`) with its reversed-client-ID redirect
 (`com.googleusercontent.apps.yyy:/oauth2redirect`) and PKCE, so no secret ships in the app.
 
-⚠️ **On Android, without an activity that catches the `BrowserCallbackUri` scheme the browser never returns to the
-app.** Add one to the app's `Platforms/Android`:
+⚠️ **On Android, browser sign-ins fail at once without an activity that catches the `BrowserCallbackUri` scheme.**
+Add one to the app's `Platforms/Android`:
 
 ```csharp
 [Activity(NoHistory = true, LaunchMode = LaunchMode.SingleTop, Exported = true)]
@@ -177,7 +217,8 @@ ID tokens carry the App ID's bundle ID from the native sign-in and the Services 
 | Password credentials | Credential Manager API | Keychain Services |
 | Google Sign-In | Native (Credential Manager) or browser | Browser (code + PKCE) |
 | Apple Sign-In | Browser | Native (ASAuthorization) or browser |
-| Clear credential state | ClearCredentialState API | Keychain removal |
+| Returning users | Credential Manager API | Keychain + native Apple |
+| Clear credential state | ClearCredentialState API | nothing to clear |
 
 ## License
 
