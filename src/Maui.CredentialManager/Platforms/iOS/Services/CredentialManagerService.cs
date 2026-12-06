@@ -78,7 +78,7 @@ public partial class CredentialManagerService
         {
             SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options)),
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, cancellationToken)),
                 _ => await HandleAppleSignInNative(cancellationToken)
             },
             SsoProvider.Google => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, cancellationToken)),

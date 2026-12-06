@@ -113,7 +113,8 @@ is Google on Android and Apple on iOS.
 ### Browser sign-in
 
 Browser sign-ins run through MAUI's `WebAuthenticator` (Custom Tabs on Android, `ASWebAuthenticationSession` on
-iOS) and check `state` and `nonce` on the way back.
+iOS) and check `state` and `nonce` on the way back. Cancelling the `CancellationToken` ends the call, but the
+browser stays open until the user closes it. So does the native Sign in with Apple sheet on iOS.
 
 ⚠️ **Apple (everywhere) and Google on Android need a relay endpoint on your server.** Both providers redirect only
 to https: Apple always, and Google no longer accepts custom-scheme redirects from Android apps. The provider POSTs

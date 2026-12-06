@@ -58,10 +58,10 @@ public partial class CredentialManagerService
         {
             SsoProvider.Google => _options.Android.GoogleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleThroughRelayAsync(_options)),
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleThroughRelayAsync(_options, cancellationToken)),
                 _ => await HandleGoogleSignInNative(cancellationToken)
             },
-            SsoProvider.Apple => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options)),
+            SsoProvider.Apple => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, cancellationToken)),
             _ => new CredentialManagerResultDto<CredentialDto>
             {
                 ErrorMessage = $"Unsupported SSO provider: {resolvedProvider}"

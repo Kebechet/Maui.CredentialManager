@@ -79,7 +79,7 @@ public class CredentialManagerIosService
     /// Returned unchanged in the ID token's <c>nonce</c> claim so the backend can reject a replayed token. Apple
     /// recommends sending a SHA-256 hash of a random value the backend knows.
     /// </param>
-    /// <param name="cancellationToken">Cancels the request and closes the sheet.</param>
+    /// <param name="cancellationToken">Stops waiting for the user. iOS keeps the sheet open until the user closes it.</param>
     public async Task<ASAuthorizationAppleIdCredential?> PerformAppleSignInAsync(string? nonce, CancellationToken cancellationToken)
     {
         var provider = new ASAuthorizationAppleIdProvider();
@@ -154,17 +154,13 @@ public class CredentialManagerIosService
             PresentationContextProvider = authDelegate
         };
 
-        // Cancel closes the sheet and completes the delegate with ASAuthorizationError.Canceled.
-        using var cancellationRegistration = cancellationToken.Register(() => MainThread.BeginInvokeOnMainThread(controller.Cancel));
         controller.PerformRequests();
 
-        try
-        {
-            return await authDelegate.Task;
-        }
-        catch (NSErrorException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(cancellationToken);
-        }
+        // iOS ignores Cancel for Sign in with Apple (seen on iOS 27.2): the sheet stays open and the delegate is called
+        // only once the user closes it, so WaitAsync is what ends a cancelled call. Cancel is registered after it because
+        // callbacks run in reverse order, and the ended call disposes the registration.
+        var authorizationTask = authDelegate.Task.WaitAsync(cancellationToken);
+        using var cancellationRegistration = cancellationToken.Register(() => MainThread.BeginInvokeOnMainThread(controller.Cancel));
+        return await authorizationTask;
     }
 }

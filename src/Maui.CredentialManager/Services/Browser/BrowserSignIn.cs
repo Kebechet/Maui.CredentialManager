@@ -24,7 +24,7 @@ internal static class BrowserSignIn
     /// Apple returns the user's name and email only with <c>response_mode=form_post</c>, so the result is POSTed to
     /// <see cref="CredentialManagerOptions.AppleRedirectUri"/>, which relays it to <see cref="CredentialManagerOptions.BrowserCallbackUri"/>.
     /// </summary>
-    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithAppleAsync(CredentialManagerOptions options)
+    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithAppleAsync(CredentialManagerOptions options, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(options.AppleServiceId) ||
             string.IsNullOrEmpty(options.AppleRedirectUri) ||
@@ -46,7 +46,7 @@ internal static class BrowserSignIn
             ["nonce"] = nonce
         });
 
-        var result = await WebAuthenticator.Default.AuthenticateAsync(new Uri(authorizationUrl), new Uri(options.BrowserCallbackUri));
+        var result = await AuthenticateInBrowser(authorizationUrl, options.BrowserCallbackUri, cancellationToken);
         var callbackError = ReadCallbackError(result, state);
         if (callbackError is not null)
         {
@@ -90,7 +90,7 @@ internal static class BrowserSignIn
     /// from Android apps, so it signs in with the web client and POSTs the ID token to
     /// <see cref="AndroidCredentialOptions.GoogleRedirectUri"/>, which relays it to <see cref="CredentialManagerOptions.BrowserCallbackUri"/>.
     /// </summary>
-    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithGoogleThroughRelayAsync(CredentialManagerOptions options)
+    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithGoogleThroughRelayAsync(CredentialManagerOptions options, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(options.GoogleServerClientId) ||
             string.IsNullOrEmpty(options.Android.GoogleRedirectUri) ||
@@ -113,7 +113,7 @@ internal static class BrowserSignIn
             ["nonce"] = nonce
         });
 
-        var result = await WebAuthenticator.Default.AuthenticateAsync(new Uri(authorizationUrl), new Uri(options.BrowserCallbackUri));
+        var result = await AuthenticateInBrowser(authorizationUrl, options.BrowserCallbackUri, cancellationToken);
         var callbackError = ReadCallbackError(result, state);
         if (callbackError is not null)
         {
@@ -153,7 +153,7 @@ internal static class BrowserSignIn
             ["nonce"] = nonce
         });
 
-        var result = await WebAuthenticator.Default.AuthenticateAsync(new Uri(authorizationUrl), new Uri(redirectUri));
+        var result = await AuthenticateInBrowser(authorizationUrl, redirectUri, cancellationToken);
         var callbackError = ReadCallbackError(result, state);
         if (callbackError is not null)
         {
@@ -183,6 +183,14 @@ internal static class BrowserSignIn
 
         using var tokens = JsonDocument.Parse(tokenResponseBody);
         return MapGoogleIdToken(GetString(tokens.RootElement, "id_token"), nonce);
+    }
+
+    private static async Task<WebAuthenticatorResult> AuthenticateInBrowser(string authorizationUrl, string callbackUri, CancellationToken cancellationToken)
+    {
+        // MAUI opens the browser on iOS even when the token is already cancelled.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return await WebAuthenticator.Default.AuthenticateAsync(new Uri(authorizationUrl), new Uri(callbackUri), cancellationToken);
     }
 
     private static CredentialManagerResultDto<CredentialDto> MapGoogleIdToken(string? idToken, string nonce)
