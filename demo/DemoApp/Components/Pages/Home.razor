@@ -46,10 +46,13 @@
         <div class="sso-grid">
             @foreach (var provider in Enum.GetValues<SsoProvider>())
             {
-                <div class="sso-option @(selectedProvider == provider ? "active" : "")"
-                     @onclick="() => selectedProvider = provider">
+                <button type="button"
+                        class="sso-option @(selectedProvider == provider ? "active" : "")"
+                        aria-pressed="@(selectedProvider == provider ? "true" : "false")"
+                        @key="provider"
+                        @onclick="() => selectedProvider = provider">
                     @provider
-                </div>
+                </button>
             }
         </div>
         @if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
@@ -60,10 +63,13 @@
             <div class="sso-grid">
                 @foreach (var authMethod in Enum.GetValues<SsoAuthMethod>())
                 {
-                    <div class="sso-option @(SelectedAuthMethod == authMethod ? "active" : "")"
-                         @onclick="() => SelectedAuthMethod = authMethod">
+                    <button type="button"
+                            class="sso-option @(SelectedAuthMethod == authMethod ? "active" : "")"
+                            aria-pressed="@(SelectedAuthMethod == authMethod ? "true" : "false")"
+                            @key="authMethod"
+                            @onclick="() => SelectedAuthMethod = authMethod">
                         @authMethod
-                    </div>
+                    </button>
                 }
             </div>
         }
