@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.0.0-preview.1...v1.0.0) (2026-12-06)
+## 1.0.0 (2026-12-06)
 
 
 ### ⚠ BREAKING CHANGES
@@ -12,7 +12,7 @@
 ### Features
 
 * **android:** expose the credentials 1.6 surface on the android service ([b4a3406](https://github.com/Kebechet/Maui.CredentialManager/commit/b4a3406ac481c31f35ad6655b69f18c1c04b91a9))
-* **ios:** close the native sign-in sheet on cancel and take a nonce ([1c68b9d](https://github.com/Kebechet/Maui.CredentialManager/commit/1c68b9dccbc43543febe92fae73ab3af84288ca1))
+* **ios:** take a nonce for the native apple sign-in ([1c68b9d](https://github.com/Kebechet/Maui.CredentialManager/commit/1c68b9dccbc43543febe92fae73ab3af84288ca1))
 * offer returning users their account and say why a call failed ([f5e5877](https://github.com/Kebechet/Maui.CredentialManager/commit/f5e5877db7d4acbb447e62264cb9cbf26d297267))
 * sign in with google and apple in the browser through a relay ([17eab9e](https://github.com/Kebechet/Maui.CredentialManager/commit/17eab9eb791a29de083ddd662c0fa9a401227a94))
 
