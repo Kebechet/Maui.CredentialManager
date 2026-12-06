@@ -145,6 +145,8 @@ public class CredentialManagerIosService
 
     private static async Task<ASAuthorization> PerformRequest(ASAuthorizationRequest request, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var authDelegate = new AuthorizationDelegate();
         var controller = new ASAuthorizationController([request])
         {
@@ -155,6 +157,14 @@ public class CredentialManagerIosService
         // Cancel closes the sheet and completes the delegate with ASAuthorizationError.Canceled.
         using var cancellationRegistration = cancellationToken.Register(() => MainThread.BeginInvokeOnMainThread(controller.Cancel));
         controller.PerformRequests();
-        return await authDelegate.Task;
+
+        try
+        {
+            return await authDelegate.Task;
+        }
+        catch (NSErrorException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
     }
 }
