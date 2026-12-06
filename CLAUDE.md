@@ -82,7 +82,12 @@ ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegat
 - Android: Google is `Native` by default (Credential Manager); Apple is always `Browser` (no native Apple SDK on Android) — `AppleAuthMethod` has no setter.
 - iOS: Apple is `Native` by default (ASAuthorization); Google is always `Browser` (no native Google SDK here) — `GoogleAuthMethod` has no setter.
 
-Browser flows go through MAUI `WebAuthenticator` against Google/Apple OAuth endpoints and validate the `state` parameter to guard against CSRF. Config lives in `Models/Options/CredentialManagerOptions.cs` (shared `GoogleServerClientId`/`AppleServiceId`/`AppleRedirectUri` plus nested `Android` / `Ios` option objects for redirect URIs, callback schemes, and per-platform auth methods).
+Browser flows live in `Services/Browser/BrowserSignIn.cs`, shared by both platforms, and go through MAUI `WebAuthenticator`. They check `state` (CSRF) and the ID token's `nonce`. The wrapper calls them through `ReturnErrorsAsResult`, which turns any exception (including the user closing the browser) into `ErrorMessage`.
+- **Apple (both platforms) and Google on Android** redirect only to https, so they use `response_mode=form_post` to a relay endpoint on the app's server (`AppleRedirectUri` / `Android.GoogleRedirectUri`), which 302-redirects to `BrowserCallbackUri` with the posted fields as query parameters. `demo/SignInRelay/SignInRelay.cs` is the reference relay. Android needs a `WebAuthenticatorCallbackActivity` subclass for the callback scheme in the app; iOS needs nothing (`ASWebAuthenticationSession` catches its own scheme, no `CFBundleURLTypes`).
+- **Google on iOS** uses the iOS client (`Ios.GoogleClientId`) with its reversed-client-ID redirect, authorization code + PKCE and a token exchange without a secret. Its ID tokens have the iOS client as `aud`; every Android Google token has the web client (`GoogleServerClientId`).
+- **Native Apple on iOS** (`CredentialManagerIosService.PerformAppleSignInAsync`) takes an optional nonce, and cancelling the token calls `ASAuthorizationController.Cancel` on the main thread.
+
+Config lives in `Models/Options/CredentialManagerOptions.cs`. Every sign-in flow was verified on devices (Pixel 6 / Samsung A53, iPhone SE on iOS 27) against the demo, whose sign-in IDs live in the gitignored `demo/DemoApp/DemoConfig.Local.cs` (see `demo/DemoApp/README.md`).
 
 ### DI lifetime
 
