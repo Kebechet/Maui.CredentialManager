@@ -48,6 +48,12 @@ public partial class CredentialManagerService
         return NotSupported<bool>();
     }
 
+    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
+        string? passwordId, CancellationToken cancellationToken)
+    {
+        return NotSupported<bool>();
+    }
+
     private static partial CredentialManagerError ClassifyError(Exception exception)
     {
         return CredentialManagerError.Failed;

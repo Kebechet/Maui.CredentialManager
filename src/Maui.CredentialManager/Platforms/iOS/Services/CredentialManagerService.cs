@@ -54,7 +54,7 @@ public partial class CredentialManagerService
             var lastSignIn = LastSignInStore.Read();
             if (lastSignIn is null)
             {
-                return Failure(CredentialManagerError.NoCredential, "Nobody has signed in on this device yet");
+                return Failure(CredentialManagerError.NoCredential, "There is no sign-in on this device to offer");
             }
 
             if (lastSignIn.Method == LastSignInMethod.Password)
@@ -80,10 +80,10 @@ public partial class CredentialManagerService
         {
             SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken)),
+                SsoAuthMethod.Browser => await SignInInBrowser(() => BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken)),
                 _ => await ReturnErrorsAsResult(() => PerformAppleSignIn(nonce, cancellationToken))
             },
-            SsoProvider.Google => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, nonce, cancellationToken)),
+            SsoProvider.Google => await SignInInBrowser(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, nonce, cancellationToken)),
             _ => Failure(CredentialManagerError.NotSupported, $"Unsupported SSO provider: {resolvedProvider}")
         };
     }
@@ -101,9 +101,44 @@ public partial class CredentialManagerService
 
             LastSignInStore.Remove();
             var status = _iosService.RemovePasswords(KeychainServer);
-            return Task.FromResult(status is SecStatusCode.Success or SecStatusCode.ItemNotFound
-                ? CredentialManagerResultDto<bool>.Success(true)
-                : KeychainFailure<bool>(status));
+            return Task.FromResult(KeychainRemoval(status));
+        });
+    }
+
+    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(string? passwordId, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var lastSignIn = LastSignInStore.Read();
+            var isPasswordOnOffer = lastSignIn?.Method == LastSignInMethod.Password &&
+                string.Equals(lastSignIn.UserId, passwordId, StringComparison.OrdinalIgnoreCase);
+            if (isPasswordOnOffer)
+            {
+                return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
+            }
+
+            var status = LastSignInStore.Remove();
+            return Task.FromResult(KeychainRemoval(status));
+        });
+    }
+
+    /// <summary>
+    /// <see cref="GetSavedCredential(string?, CancellationToken)"/> cannot offer a browser sign-in, so after one it must
+    /// not offer the account from before either.
+    /// </summary>
+    private Task<CredentialManagerResultDto<CredentialDto>> SignInInBrowser(Func<Task<CredentialManagerResultDto<CredentialDto>>> signIn)
+    {
+        return ReturnErrorsAsResult(async () =>
+        {
+            var result = await signIn();
+            if (result.IsSuccess)
+            {
+                LastSignInStore.Remove();
+            }
+
+            return result;
         });
     }
 
@@ -120,6 +155,7 @@ public partial class CredentialManagerService
             return Failure(CredentialManagerError.Failed, "The Keychain entry has no account or password");
         }
 
+        LastSignInStore.Save(new LastSignIn(LastSignInMethod.Password, account));
         return CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
         {
             PasswordCredential = new PasswordCredentialDto
@@ -160,6 +196,13 @@ public partial class CredentialManagerService
         return data is null
             ? null
             : NSString.FromData(data, NSStringEncoding.UTF8)?.ToString();
+    }
+
+    private static CredentialManagerResultDto<bool> KeychainRemoval(SecStatusCode status)
+    {
+        return status is SecStatusCode.Success or SecStatusCode.ItemNotFound
+            ? CredentialManagerResultDto<bool>.Success(true)
+            : KeychainFailure<bool>(status);
     }
 
     private static CredentialManagerResultDto<TData> KeychainFailure<TData>(SecStatusCode status)
