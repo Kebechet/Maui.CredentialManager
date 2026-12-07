@@ -83,7 +83,7 @@ The wrapper keeps one password per app (`SecKind.InternetPassword`, `KeychainSer
 ### SSO model
 
 `ContinueWithSso(SsoProvider, ...)` resolves `SsoProvider.PlatformDefault` to Google on Android and Apple on iOS. Each provider has a configurable `SsoAuthMethod` (`Native` or `Browser`):
-- Android: Google is `Native` by default (Credential Manager); Apple is always `Browser` (no native Apple SDK on Android) — `AppleAuthMethod` has no setter.
+- Android: Google is `Native` by default (Credential Manager) and continues in the browser when native sign-in is `NotSupported` and the browser is configured. Android 14+ reports missing Play services as `NoCredentialException`, the same as a missing Google account, so `GoogleApiAvailability` tells the two apart; Apple is always `Browser` (no native Apple SDK on Android) — `AppleAuthMethod` has no setter.
 - iOS: Apple is `Native` by default (ASAuthorization); Google is always `Browser` (no native Google SDK here) — `GoogleAuthMethod` has no setter.
 
 Browser flows live in `Services/Browser/BrowserSignIn.cs`, shared by both platforms, and go through MAUI `WebAuthenticator`. They check `state` (CSRF) and the ID token's `nonce`, which is the caller's or a random one. The wrapper calls them through `ReturnErrorsAsResult`, which turns any exception into an `Error` (the user closing the browser is `Cancelled`).
