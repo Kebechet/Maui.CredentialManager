@@ -147,6 +147,7 @@ public partial class CredentialManagerService
             return Failure(CredentialManagerError.Failed, "The Keychain entry has no account or password");
         }
 
+        LastSignInStore.Save(new LastSignIn(LastSignInMethod.Password, account));
         return CredentialManagerResultDto<CredentialDto>.Success(new CredentialDto
         {
             PasswordCredential = new PasswordCredentialDto
