@@ -51,13 +51,15 @@ public class AndroidCredentialOptions
 {
     /// <summary>
     /// The https relay endpoint registered as an authorized redirect URI on the <see cref="CredentialManagerOptions.GoogleServerClientId"/>
-    /// web client. Only for <see cref="GoogleAuthMethod"/> <see cref="SsoAuthMethod.Browser"/>: Google no longer accepts
-    /// custom URI scheme redirects from Android apps.
+    /// web client. Only for Google sign-in in the browser, whether <see cref="GoogleAuthMethod"/> chose it or it is the
+    /// fallback: Google no longer accepts custom URI scheme redirects from Android apps.
     /// </summary>
     public string? GoogleRedirectUri { get; set; }
 
     /// <summary>
-    /// How Google SSO is handled on Android. Defaults to <see cref="SsoAuthMethod.Native"/>.
+    /// How Google SSO is handled on Android. Defaults to <see cref="SsoAuthMethod.Native"/>, which falls back to the
+    /// browser on a phone that cannot sign in natively, such as one without Google Play services, if
+    /// <see cref="GoogleRedirectUri"/> and <see cref="CredentialManagerOptions.BrowserCallbackUri"/> are set.
     /// </summary>
     public SsoAuthMethod GoogleAuthMethod { get; set; } = SsoAuthMethod.Native;
 

@@ -160,6 +160,11 @@ All services are singletons, and the wrapper delegates to the same platform serv
 Switch with `options.Android.GoogleAuthMethod` and `options.Ios.AppleAuthMethod`. `SsoProvider.PlatformDefault`
 is Google on Android and Apple on iOS.
 
+An Android phone that cannot sign in to Google natively, such as one without Google Play services, opens Google in the
+browser instead, if `Android.GoogleRedirectUri` and `BrowserCallbackUri` are set (see [Browser sign-in](#browser-sign-in)).
+If they are not, the result is `NotSupported`. A user who closes the native sheet or has no Google account on the phone
+is not sent to the browser.
+
 ### Browser sign-in
 
 Browser sign-ins run through MAUI's `WebAuthenticator` (Custom Tabs on Android, `ASWebAuthenticationSession` on
@@ -189,7 +194,7 @@ A runnable copy is in [`demo/SignInRelay`](demo/SignInRelay/SignInRelay.cs).
 Register the relay URL as:
 - a **Return URL** of the Apple Services ID (`AppleServiceId`), whose primary App ID is your app's App ID, so
   the native and the browser sign-in give the same user identifier
-- an **Authorized redirect URI** of the Google web client (`GoogleServerClientId`), for Android `Browser`
+- an **Authorized redirect URI** of the Google web client (`GoogleServerClientId`), for Google in the browser on Android
 
 iOS Google needs no relay: it uses the iOS client (`Ios.GoogleClientId`) with its reversed-client-ID redirect
 (`com.googleusercontent.apps.yyy:/oauth2redirect`) and PKCE, so no secret ships in the app.

@@ -60,6 +60,8 @@ public interface ICredentialManagerService
     /// Initiates a Single Sign-On flow. <see cref="SsoProvider.PlatformDefault"/> resolves to Google
     /// on Android and Apple on iOS. Google is native on Android / browser on iOS; Apple is native on
     /// iOS / browser on Android.
+    /// <para>On an Android phone that cannot sign in to Google natively, such as one without Google Play services, Google
+    /// opens in the browser if that is configured; if not, the result is <see cref="CredentialManagerError.NotSupported"/>.</para>
     /// </summary>
     /// <param name="provider">Who signs the user in.</param>
     /// <param name="nonce">

@@ -1,3 +1,4 @@
+using Android.Gms.Common;
 using AndroidX.Credentials;
 using AndroidX.Credentials.Exceptions;
 using Google.Android.Libraries.Identity.GoogleId;
@@ -17,6 +18,9 @@ public partial class CredentialManagerService
     private const string GoogleReauthFailedMessage = "Account reauth failed";
 
     private readonly CredentialManagerAndroidService _androidService;
+
+    private static bool _areGooglePlayServicesAvailable =>
+        GoogleApiAvailability.Instance.IsGooglePlayServicesAvailable(Platform.AppContext) == ConnectionResult.Success;
 
     public CredentialManagerService(CredentialManagerAndroidService androidService, CredentialManagerOptions options)
     {
@@ -60,8 +64,8 @@ public partial class CredentialManagerService
         {
             SsoProvider.Google => _options.Android.GoogleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleThroughRelayAsync(_options, nonce, cancellationToken)),
-                _ => await HandleGoogleSignInNative(nonce, cancellationToken)
+                SsoAuthMethod.Browser => await HandleGoogleSignInBrowser(nonce, cancellationToken),
+                _ => await HandleGoogleSignInNativeWithBrowserFallback(nonce, cancellationToken)
             },
             SsoProvider.Apple => await ReturnErrorsAsResult(() => BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken)),
             _ => Failure(CredentialManagerError.NotSupported, $"Unsupported SSO provider: {resolvedProvider}")
@@ -98,6 +102,25 @@ public partial class CredentialManagerService
         });
     }
 
+    private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInNativeWithBrowserFallback(string? nonce, CancellationToken cancellationToken)
+    {
+        var nativeResult = await HandleGoogleSignInNative(nonce, cancellationToken);
+        if (nativeResult.Error != CredentialManagerError.NotSupported)
+        {
+            return nativeResult;
+        }
+
+        var browserResult = await HandleGoogleSignInBrowser(nonce, cancellationToken);
+        return browserResult.Error == CredentialManagerError.NotConfigured
+            ? nativeResult
+            : browserResult;
+    }
+
+    private Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInBrowser(string? nonce, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(() => BrowserSignIn.SignInWithGoogleThroughRelayAsync(_options, nonce, cancellationToken));
+    }
+
     private async Task<CredentialManagerResultDto<CredentialDto>> HandleGoogleSignInNative(string? nonce, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(_options.GoogleServerClientId))
@@ -107,8 +130,17 @@ public partial class CredentialManagerService
 
         return await ReturnErrorsAsResult(async () =>
         {
-            var response = await _androidService.SignInWithGoogleAsync(nonce, null, cancellationToken);
-            return MapGetCredentialResponse(response);
+            try
+            {
+                var response = await _androidService.SignInWithGoogleAsync(nonce, null, cancellationToken);
+                return MapGetCredentialResponse(response);
+            }
+            catch (NoCredentialException e) when (!_areGooglePlayServicesAvailable)
+            {
+                // Android 14+ reports missing Play services with the same exception as a missing Google account;
+                // older versions throw GetCredentialProviderConfigurationException, which is NotSupported already.
+                return Failure(CredentialManagerError.NotSupported, $"Google Play services are not available: {DescribeError(e)}");
+            }
         });
     }
 
