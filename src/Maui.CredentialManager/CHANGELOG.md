@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.2.0...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* let an app revoke google access on account deletion ([cbb618d](https://github.com/Kebechet/Maui.CredentialManager/commit/cbb618dc902f88c56291f4ffed735fb5f7cd987d))
+
+
+### Bug Fixes
+
+* report a network timeout as failed instead of cancelled ([6c618de](https://github.com/Kebechet/Maui.CredentialManager/commit/6c618de07315cbd783b7316dbe5b400739ef4441))
+
 ## [1.2.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.1.0...v1.2.0) (2026-12-07)
 
 
