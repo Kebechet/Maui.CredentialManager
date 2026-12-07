@@ -78,7 +78,7 @@ ASAuthorization is delegate-based; `Platforms/iOS/Delegates/AuthorizationDelegat
 
 ### iOS Keychain
 
-The wrapper keeps one password per app (`SecKind.InternetPassword`, `KeychainServer`) behind `UserPresence`, so reading it blocks its thread on the Face ID / Touch ID / passcode prompt and runs off the main thread. Saving deletes and adds, because updating such an entry would prompt. `LastSignInStore` keeps an unprotected entry saying whether the last sign-in was the password or the native Apple one: iOS has no API that offers only existing accounts, so `GetSavedCredential` needs it to know what to ask for. `ASAuthorizationPasswordProvider` (the system picker) is a separate store and only on `CredentialManagerIosService`.
+The wrapper keeps one password per app (`SecKind.InternetPassword`, `KeychainServer`) behind `UserPresence`, so reading it blocks its thread on the Face ID / Touch ID / passcode prompt and runs off the main thread. Saving deletes and adds, because updating such an entry would prompt. `LastSignInStore` keeps an unprotected entry saying whether the last sign-in was the password or the native Apple one: iOS has no API that offers only existing accounts, so `GetSavedCredential` needs it to know what to ask for. A browser sign-in removes the entry, because it cannot be offered and the account from before must not be. `ASAuthorizationPasswordProvider` (the system picker) is a separate store and only on `CredentialManagerIosService`.
 
 ### SSO model
 

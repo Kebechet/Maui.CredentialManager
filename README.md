@@ -92,8 +92,9 @@ soon as a sign-in page opens.
 
 - **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
   account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
-- **iOS** offers the last of the password saved by `CreatePasswordCredential` and the native Sign in with Apple. The
-  password is protected by Face ID, Touch ID or the passcode: add `NSFaceIDUsageDescription` to `Info.plist` and set
+- **iOS** offers the last of the password saved by `CreatePasswordCredential` and the native Sign in with Apple. Once the
+  user has signed in through the browser instead, which includes Google, it offers nothing. The password is protected by
+  Face ID, Touch ID or the passcode: add `NSFaceIDUsageDescription` to `Info.plist` and set
   `options.Ios.PasswordAccessReason`. Both survive reinstalling the app. `DeleteSavedCredential` removes them, for
   example when the server no longer accepts the password.
 

@@ -40,7 +40,8 @@ public interface ICredentialManagerService
     /// <para>Android offers the saved passwords and the Google accounts that signed in to this app; a single Google
     /// account signs in without a tap unless <see cref="ClearCredentialState"/> was called since.</para>
     /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/> and the native Sign in
-    /// with Apple. Both survive reinstalling the app.</para>
+    /// with Apple, and nothing once the user has signed in through the browser instead. Both survive reinstalling the
+    /// app.</para>
     /// </summary>
     /// <param name="nonce">See <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
