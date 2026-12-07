@@ -24,6 +24,8 @@ public partial class CredentialManagerService
 
     private LastSignInStore LastSignInStore => new(KeychainServer);
 
+    private GoogleRefreshTokenStore GoogleRefreshTokenStore => new(KeychainServer);
+
     public partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
         PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
     {
@@ -110,6 +112,29 @@ public partial class CredentialManagerService
         });
     }
 
+    public partial Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(string accountId, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(async () =>
+        {
+            var refreshToken = GoogleRefreshTokenStore.Read(accountId);
+            var result = refreshToken is null
+                ? CredentialManagerResultDto<bool>.Failure(CredentialManagerError.NoCredential, "The account did not sign in with Google on this device")
+                : await BrowserSignIn.RevokeGoogleAccessAsync(refreshToken, cancellationToken);
+            if (result.Error is not null and not CredentialManagerError.NoCredential)
+            {
+                return result;
+            }
+
+            GoogleRefreshTokenStore.Remove(accountId);
+            if (LastSignInStore.Read() == new LastSignIn(LastSignInMethod.Google, accountId))
+            {
+                LastSignInStore.Remove();
+            }
+
+            return result;
+        });
+    }
+
     public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(string? passwordId, CancellationToken cancellationToken)
     {
         return ReturnErrorsAsResult(() =>
@@ -146,11 +171,15 @@ public partial class CredentialManagerService
 
     private async Task<CredentialManagerResultDto<CredentialDto>> PerformGoogleSignIn(string? accountHint, string? nonce, CancellationToken cancellationToken)
     {
-        var result = await BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, accountHint, nonce, cancellationToken);
+        var (result, refreshToken) = await BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, accountHint, nonce, cancellationToken);
         var googleAccount = result.Data?.GoogleIdTokenCredential;
         if (googleAccount is not null)
         {
             LastSignInStore.Save(new LastSignIn(LastSignInMethod.Google, googleAccount.Id));
+            if (!string.IsNullOrEmpty(refreshToken))
+            {
+                GoogleRefreshTokenStore.Save(googleAccount.Id, refreshToken);
+            }
         }
 
         return result;

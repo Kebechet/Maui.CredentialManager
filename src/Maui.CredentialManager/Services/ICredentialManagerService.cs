@@ -90,6 +90,23 @@ public interface ICredentialManagerService
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Takes back the access the user gave the app with Google sign-in, without showing any UI. Call it when they delete
+    /// their account: <see cref="GetSavedCredential(string?, CancellationToken)"/> stops offering that Google account,
+    /// and Google asks for consent again at the next sign-in.
+    /// <para>Google revokes the access of the whole Google Cloud project, so the user's other devices and the project's
+    /// other apps and websites lose it too.</para>
+    /// <para>When there is nothing to revoke, the result is <see cref="CredentialManagerError.NoCredential"/>. On Android
+    /// that is also the result when the Google account is not on the phone. On iOS it is also the result when the account
+    /// did not sign in on this device through
+    /// <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>, or when Google no longer accepts that
+    /// sign-in's token, which happens six months after it.</para>
+    /// </summary>
+    /// <param name="accountId">The <see cref="GoogleIdTokenCredentialDto.Id"/> of the sign-in, in the same case.</param>
+    /// <param name="cancellationToken">Stops waiting; Google may still revoke the access.</param>
+    Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(
+        string accountId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// <see cref="ReportOtherSignIn(string?, CancellationToken)"/> for a sign-in without a password.
     /// </summary>
     Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(

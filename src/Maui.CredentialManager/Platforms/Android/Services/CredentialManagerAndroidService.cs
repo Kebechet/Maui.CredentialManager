@@ -1,5 +1,10 @@
 using System.Runtime.Versioning;
+using Android.Accounts;
 using Android.App;
+using Android.Gms.Auth.Api.Identity;
+using Android.Gms.Common;
+using Android.Gms.Common.Apis;
+using Android.Gms.Extensions;
 using Android.OS;
 using AndroidX.Core.Content;
 using AndroidX.Credentials;
@@ -26,9 +31,13 @@ namespace Maui.CredentialManager.Platforms.Android.Services;
 /// </remarks>
 public class CredentialManagerAndroidService
 {
+    private const string GoogleAccountType = "com.google";
+
     private readonly ICredentialManager _credentialManager;
     private readonly CredentialManagerOptions _options;
     private readonly IExecutor _mainExecutor;
+
+    internal static int GooglePlayServicesStatus => GoogleApiAvailability.Instance.IsGooglePlayServicesAvailable(Platform.AppContext);
 
     /// <summary>
     /// The Activity the Credential Manager UI is shown over. It is read on every call and never stored,
@@ -272,6 +281,63 @@ public class CredentialManagerAndroidService
         await RunWithoutResultAsync<ClearCredentialException>(
             (cancellationSignal, callback) => _credentialManager.ClearCredentialStateAsync(request, cancellationSignal, _mainExecutor, callback),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Takes back all access the user gave the app's Google Cloud project, such as with Sign in with Google.
+    /// </summary>
+    /// <param name="accountEmail">The Google account as Android names it; it is case-sensitive and must be on the phone.</param>
+    /// <param name="cancellationToken">Stops waiting; Google may still revoke the access.</param>
+    /// <returns>False when there is no access to revoke.</returns>
+    //https://developer.android.com/identity/authorization
+    public async Task<bool> RevokeGoogleAccessAsync(string accountEmail, CancellationToken cancellationToken)
+    {
+        // Play services would wait for the user to install or enable them, so the call would never end.
+        var googlePlayServicesStatus = GooglePlayServicesStatus;
+        if (googlePlayServicesStatus != ConnectionResult.Success)
+        {
+            throw new GooglePlayServicesNotAvailableException(googlePlayServicesStatus);
+        }
+
+        var authorizationClient = Identity.GetAuthorizationClient(Platform.AppContext);
+        var account = new Account(accountEmail, GoogleAccountType);
+        // Google revokes all access, whatever is listed here, but fails if the user did not grant what is listed. Every
+        // Google sign-in grants this one.
+        List<Scope> grantedScopes = [new Scope(Scopes.OpenId)];
+
+        var accessToken = await GetAccessTokenAsync();
+        if (accessToken is not null)
+        {
+            // Play services reuse this token, and cannot revoke with it once Google has cancelled it, such as when the
+            // user revoked the access on another device.
+            var clearTokenRequest = ClearTokenRequest.InvokeBuilder().SetToken(accessToken).Build();
+            await authorizationClient.ClearToken(clearTokenRequest).AsAsync().WaitAsync(cancellationToken);
+            accessToken = await GetAccessTokenAsync();
+        }
+
+        if (accessToken is null)
+        {
+            return false;
+        }
+
+        var revokeAccessRequest = RevokeAccessRequest.InvokeBuilder()
+            .SetAccount(account)
+            .SetScopes(grantedScopes)
+            .Build();
+        await authorizationClient.RevokeAccess(revokeAccessRequest).AsAsync().WaitAsync(cancellationToken);
+        return true;
+
+        async Task<string?> GetAccessTokenAsync()
+        {
+            var authorizationRequest = AuthorizationRequest.InvokeBuilder()
+                .SetAccount(account)
+                .SetRequestedScopes(grantedScopes)
+                .Build();
+            var authorizationResult = await authorizationClient.Authorize(authorizationRequest)
+                .AsAsync<AuthorizationResult>()
+                .WaitAsync(cancellationToken);
+            return authorizationResult.AccessToken;
+        }
     }
 
     /// <summary>

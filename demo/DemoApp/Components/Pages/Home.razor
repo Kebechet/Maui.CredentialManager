@@ -101,6 +101,19 @@
         </button>
     </div>
 
+    <!-- Revoke Google Access -->
+    <div class="section">
+        <div class="section-title"><span class="dot"></span> Revoke Google Access</div>
+        <div class="field">
+            <label>Google account</label>
+            <input type="text" @bind="googleAccount" placeholder="user@gmail.com" />
+        </div>
+        <button class="btn btn-danger" disabled="@isLoading" @onclick="RevokeGoogleAccess">
+            @if (isLoading && activeAction == "revoke") { <span class="spinner"></span> }
+            Revoke Google Access
+        </button>
+    </div>
+
     <!-- Clear Credential State -->
     <div class="section">
         <div class="section-title"><span class="dot"></span> Clear Credential State</div>
@@ -255,6 +268,7 @@
 @code {
     private string username = "test@gmail.com";
     private string password = "";
+    private string googleAccount = "";
     private SsoProvider selectedProvider = SsoProvider.PlatformDefault;
 
     private string? resultMessage;
@@ -346,7 +360,17 @@
             requestNonce = CreateNonce();
             var result = await CredentialManager.ContinueWithSso(selectedProvider, requestNonce, ct);
             resultCredential = result.Data;
+            googleAccount = result.Data?.GoogleIdTokenCredential?.Id ?? googleAccount;
             SetResult(result, "SSO completed");
+        });
+    }
+
+    private async Task RevokeGoogleAccess()
+    {
+        await RunAction("revoke", async ct =>
+        {
+            var result = await CredentialManager.RevokeGoogleAccess(googleAccount, ct);
+            SetResult(result, "Google access revoked");
         });
     }
 

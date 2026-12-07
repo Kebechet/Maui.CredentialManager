@@ -14,6 +14,8 @@ internal static class BrowserSignIn
     private const string AppleAuthorizationEndpoint = "https://appleid.apple.com/auth/authorize";
     private const string GoogleAuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string GoogleTokenEndpoint = "https://oauth2.googleapis.com/token";
+    private const string GoogleRevocationEndpoint = "https://oauth2.googleapis.com/revoke";
+    private const string GoogleInvalidTokenError = "invalid_token";
     private const string GoogleClientIdSuffix = ".apps.googleusercontent.com";
     private const string GoogleReversedClientIdPrefix = "com.googleusercontent.apps.";
     private const string GoogleScopes = "openid email profile";
@@ -137,12 +139,13 @@ internal static class BrowserSignIn
     /// </param>
     /// <param name="requestedNonce">Put into the ID token; a random one when null.</param>
     /// <param name="cancellationToken">Cancels the sign-in.</param>
-    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithGoogleWithPkceAsync(CredentialManagerOptions options, string? accountHint, string? requestedNonce, CancellationToken cancellationToken)
+    /// <returns>The sign-in, and the token that <see cref="RevokeGoogleAccessAsync"/> takes it back with.</returns>
+    public static async Task<(CredentialManagerResultDto<CredentialDto> Result, string? RefreshToken)> SignInWithGoogleWithPkceAsync(CredentialManagerOptions options, string? accountHint, string? requestedNonce, CancellationToken cancellationToken)
     {
         var clientId = options.Ios.GoogleClientId;
         if (string.IsNullOrEmpty(clientId) || !clientId.EndsWith(GoogleClientIdSuffix, StringComparison.Ordinal))
         {
-            return Error(CredentialManagerError.NotConfigured, $"Google Sign-In on iOS requires Ios.GoogleClientId to be an iOS OAuth client ID ending with {GoogleClientIdSuffix}");
+            return (Error(CredentialManagerError.NotConfigured, $"Google Sign-In on iOS requires Ios.GoogleClientId to be an iOS OAuth client ID ending with {GoogleClientIdSuffix}"), null);
         }
 
         var redirectUri = $"{GoogleReversedClientIdPrefix}{clientId[..^GoogleClientIdSuffix.Length]}:/oauth2redirect";
@@ -175,13 +178,13 @@ internal static class BrowserSignIn
         var callbackError = ReadCallbackError(result, state);
         if (callbackError is not null)
         {
-            return callbackError;
+            return (callbackError, null);
         }
 
         var code = result.Properties.GetValueOrDefault("code");
         if (string.IsNullOrEmpty(code))
         {
-            return Error(CredentialManagerError.Failed, "Google Sign-In did not return an authorization code");
+            return (Error(CredentialManagerError.Failed, "Google Sign-In did not return an authorization code"), null);
         }
 
         using var tokenRequest = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -196,11 +199,31 @@ internal static class BrowserSignIn
         var tokenResponseBody = await tokenResponse.Content.ReadAsStringAsync(cancellationToken);
         if (!tokenResponse.IsSuccessStatusCode)
         {
-            return Error(CredentialManagerError.Failed, $"Google token exchange failed with {(int)tokenResponse.StatusCode}: {tokenResponseBody}");
+            return (Error(CredentialManagerError.Failed, $"Google token exchange failed with {(int)tokenResponse.StatusCode}: {tokenResponseBody}"), null);
         }
 
         using var tokens = JsonDocument.Parse(tokenResponseBody);
-        return MapGoogleIdToken(GetString(tokens.RootElement, "id_token"), nonce);
+        var signInResult = MapGoogleIdToken(GetString(tokens.RootElement, "id_token"), nonce);
+        return (signInResult, GetString(tokens.RootElement, "refresh_token"));
+    }
+
+    /// <summary>
+    /// Takes back the access the user gave with the Google sign-in the token is from.
+    /// </summary>
+    public static async Task<CredentialManagerResultDto<bool>> RevokeGoogleAccessAsync(string refreshToken, CancellationToken cancellationToken)
+    {
+        using var revocationRequest = new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = refreshToken });
+        using var revocationResponse = await _httpClient.PostAsync(GoogleRevocationEndpoint, revocationRequest, cancellationToken);
+        if (revocationResponse.IsSuccessStatusCode)
+        {
+            return CredentialManagerResultDto<bool>.Success(true);
+        }
+
+        var responseBody = await revocationResponse.Content.ReadAsStringAsync(cancellationToken);
+        var error = responseBody.Contains(GoogleInvalidTokenError, StringComparison.Ordinal)
+            ? CredentialManagerError.NoCredential
+            : CredentialManagerError.Failed;
+        return CredentialManagerResultDto<bool>.Failure(error, $"Google did not revoke the access, {(int)revocationResponse.StatusCode}: {responseBody}");
     }
 
     private static async Task<WebAuthenticatorResult> AuthenticateInBrowser(string authorizationUrl, string callbackUri, CancellationToken cancellationToken)

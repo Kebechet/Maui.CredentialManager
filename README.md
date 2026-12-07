@@ -66,6 +66,9 @@ await CredentialManagerService.ReportOtherSignIn(cancellationToken);
 
 // The user signed out
 await CredentialManagerService.ClearCredentialState(cancellationToken);
+
+// The user deleted their account
+await CredentialManagerService.RevokeGoogleAccess(googleAccountId, cancellationToken);
 ```
 
 Nothing throws. A result without `IsSuccess` says why in `Error`, so an app can tell a user who changed their mind from
@@ -74,7 +77,7 @@ a failure; `ErrorMessage` is for logs.
 | `Error` | Meaning |
 |---------|---------|
 | `Cancelled` | the user closed the UI, or the app cancelled the token |
-| `NoCredential` | there is nothing saved to offer |
+| `NoCredential` | there is nothing saved to offer, or no access to revoke |
 | `NotConfigured` | an option this call needs is not set |
 | `NotSupported` | the platform or the device cannot do it |
 | `Failed` | anything else |
@@ -96,8 +99,7 @@ soon as a sign-in page opens.
 - **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
   account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
 - **iOS** offers the last of these three. They survive reinstalling the app. Call `DeleteSavedCredential` when the server
-  no longer accepts the password, and when the user deletes their account: otherwise iOS still offers it, and signing in
-  could create it again.
+  no longer accepts the password.
 
   | Last sign-in | What the user sees |
   |--------------|--------------------|
@@ -109,6 +111,25 @@ soon as a sign-in page opens.
 
 Call `ReportOtherSignIn` after a sign-in that did not go through `ICredentialManagerService`, such as your own Google
 sign-in, a passkey or a typed password. Otherwise iOS offers the account the user had before it.
+
+### Account deletion
+
+After a user deletes their account, `GetSavedCredential` can still offer it, and signing in could create it again. To
+prevent that:
+
+| They signed in with | Do this |
+|---------------------|---------|
+| Google | call `RevokeGoogleAccess` with the `GoogleIdTokenCredential.Id` of that sign-in |
+| Apple | [revoke their tokens](https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens) on your backend, which gets them for the `AppleIdCredential.AuthorizationCode` of that sign-in |
+| anything, on iOS | call `DeleteSavedCredential` |
+
+`RevokeGoogleAccess` shows nothing to the user, and Google asks for their consent again at the next sign-in. The user's
+other Android devices can offer the account for a while longer.
+
+- ⚠️ Google revokes the access of your whole Google Cloud project, so the project's other apps and websites lose it too.
+- It can do nothing (`NoCredential`) on an Android phone without that Google account, or on an iPhone where the user did
+  not sign in with it through `ContinueWithSso` in the last six months. Without Google Play services, Android returns
+  `NotSupported`. The user can always remove the access [in their Google account](https://myaccount.google.com/connections).
 
 ### Accessing platform-specific features
 
@@ -137,6 +158,7 @@ var credentialManager = serviceProvider.GetRequiredService<CredentialManagerIosS
 | Digital credentials (experimental upstream) | `GetDigitalCredentialAsync`, `CreateDigitalCredentialAsync` |
 | Android 14+ | `PrepareGetCredentialAsync` + `GetCredentialAsync(pendingHandle)`, `CreateSettingsPendingIntent` |
 | Sign-out | `ClearCredentialStateAsync` |
+| Account deletion | `RevokeGoogleAccessAsync` |
 | Raw | `GetCredentialAsync(GetCredentialRequest)`, `CreateCredentialAsync(CreateCredentialRequest)`, `SignalCredentialStateAsync(SignalCredentialStateRequest)`, `ClearCredentialStateAsync(ClearCredentialStateRequest)` |
 
 Cancelling the `CancellationToken` ends the call. On Android 14+ it also closes the Credential Manager UI; on older
@@ -237,6 +259,7 @@ ID tokens carry the App ID's bundle ID from the native sign-in and the Services 
 | Apple Sign-In | Browser | Native (ASAuthorization) or browser |
 | Returning users | Credential Manager API | Keychain, native Apple or Google in the browser |
 | Clear credential state | ClearCredentialState API | nothing to clear |
+| Revoke Google access | Google Play services | Google's revocation endpoint |
 
 ## License
 

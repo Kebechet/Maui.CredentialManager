@@ -37,6 +37,9 @@ public partial class CredentialManagerService : ICredentialManagerService
     public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
         CancellationToken cancellationToken);
 
+    public partial Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(
+        string accountId, CancellationToken cancellationToken);
+
     public Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
         CancellationToken cancellationToken)
     {
