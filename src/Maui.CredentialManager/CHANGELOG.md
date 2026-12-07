@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.0.0...v1.1.0) (2026-12-07)
+
+
+### Features
+
+* let an app report a sign-in made without the library ([41f2326](https://github.com/Kebechet/Maui.CredentialManager/commit/41f23264d4aeadd430b9ea2489867592d2c20dd2))
+
+
+### Bug Fixes
+
+* **ios:** count a sign-in through GetPasswordCredential as the last one ([59834f0](https://github.com/Kebechet/Maui.CredentialManager/commit/59834f0630fb9734d0e3893b899af6c57367dcff))
+* **ios:** stop offering the account from before a browser sign-in ([2ede010](https://github.com/Kebechet/Maui.CredentialManager/commit/2ede01070b87e6edaf2970d023aae66e1bca6168))
+
 ## 1.0.0 (2026-12-06)
 
 
