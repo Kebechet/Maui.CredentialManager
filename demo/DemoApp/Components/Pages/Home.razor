@@ -48,6 +48,10 @@
             @if (isLoading && activeAction == "saved") { <span class="spinner"></span> }
             Get Saved Credential
         </button>
+        <button class="btn" disabled="@isLoading" @onclick="ReportOtherSignIn">
+            @if (isLoading && activeAction == "other") { <span class="spinner"></span> }
+            Report Other Sign-In
+        </button>
         <button class="btn btn-danger" disabled="@isLoading" @onclick="DeleteSavedCredential">
             @if (isLoading && activeAction == "delete") { <span class="spinner"></span> }
             Delete Saved Credential
@@ -319,6 +323,15 @@
         {
             var result = await CredentialManager.DeleteSavedCredential(ct);
             SetResult(result, "Saved credential deleted");
+        });
+    }
+
+    private async Task ReportOtherSignIn()
+    {
+        await RunAction("other", async ct =>
+        {
+            var result = await CredentialManager.ReportOtherSignIn(ct);
+            SetResult(result, "Other sign-in reported");
         });
     }
 

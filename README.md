@@ -61,6 +61,9 @@ var ssoResult = await CredentialManagerService.ContinueWithSso(
 // Offer a returning user the account they used before
 var savedResult = await CredentialManagerService.GetSavedCredential(nonce, cancellationToken);
 
+// The user signed in without this library
+await CredentialManagerService.ReportOtherSignIn(cancellationToken);
+
 // The user signed out
 await CredentialManagerService.ClearCredentialState(cancellationToken);
 ```
@@ -97,6 +100,9 @@ soon as a sign-in page opens.
   Face ID, Touch ID or the passcode: add `NSFaceIDUsageDescription` to `Info.plist` and set
   `options.Ios.PasswordAccessReason`. Both survive reinstalling the app. `DeleteSavedCredential` removes them, for
   example when the server no longer accepts the password.
+
+Call `ReportOtherSignIn` after a sign-in this library did not do, such as your own Google sign-in or a password the user
+did not save. Otherwise iOS offers the account the user had before it.
 
 ### Accessing platform-specific features
 

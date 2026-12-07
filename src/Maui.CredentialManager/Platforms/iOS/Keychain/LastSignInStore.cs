@@ -61,8 +61,8 @@ internal sealed class LastSignInStore
         };
     }
 
-    public void Remove()
+    public SecStatusCode Remove()
     {
-        SecKeyChain.Remove(new SecRecord(SecKind.GenericPassword) { Service = _keychainService });
+        return SecKeyChain.Remove(new SecRecord(SecKind.GenericPassword) { Service = _keychainService });
     }
 }

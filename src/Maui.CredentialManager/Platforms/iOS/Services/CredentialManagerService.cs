@@ -101,9 +101,18 @@ public partial class CredentialManagerService
 
             LastSignInStore.Remove();
             var status = _iosService.RemovePasswords(KeychainServer);
-            return Task.FromResult(status is SecStatusCode.Success or SecStatusCode.ItemNotFound
-                ? CredentialManagerResultDto<bool>.Success(true)
-                : KeychainFailure<bool>(status));
+            return Task.FromResult(KeychainRemoval(status));
+        });
+    }
+
+    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var status = LastSignInStore.Remove();
+            return Task.FromResult(KeychainRemoval(status));
         });
     }
 
@@ -178,6 +187,13 @@ public partial class CredentialManagerService
         return data is null
             ? null
             : NSString.FromData(data, NSStringEncoding.UTF8)?.ToString();
+    }
+
+    private static CredentialManagerResultDto<bool> KeychainRemoval(SecStatusCode status)
+    {
+        return status is SecStatusCode.Success or SecStatusCode.ItemNotFound
+            ? CredentialManagerResultDto<bool>.Success(true)
+            : KeychainFailure<bool>(status);
     }
 
     private static CredentialManagerResultDto<TData> KeychainFailure<TData>(SecStatusCode status)
