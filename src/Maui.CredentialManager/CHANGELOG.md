@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.1.0...v1.2.0) (2026-12-07)
+
+
+### Features
+
+* **android:** open google in the browser without play services ([ae474f1](https://github.com/Kebechet/Maui.CredentialManager/commit/ae474f1c57d535f7999f6b7ed93bbd6ac918367e))
+* **ios:** offer returning users their google account ([d9f2440](https://github.com/Kebechet/Maui.CredentialManager/commit/d9f24406d9928a52bde961649dc45cf642a98a07))
+
 ## [1.1.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.0.0...v1.1.0) (2026-12-07)
 
 
