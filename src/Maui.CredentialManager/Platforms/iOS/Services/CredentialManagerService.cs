@@ -62,6 +62,11 @@ public partial class CredentialManagerService
                 return await ReadPasswordCredential(cancellationToken);
             }
 
+            if (lastSignIn.Method == LastSignInMethod.Google)
+            {
+                return await PerformGoogleSignIn(lastSignIn.UserId, nonce, cancellationToken);
+            }
+
             var appleIdState = await _iosService.GetAppleIdCredentialStateAsync(lastSignIn.UserId);
             if (appleIdState != ASAuthorizationAppleIdProviderCredentialState.Authorized)
             {
@@ -80,10 +85,10 @@ public partial class CredentialManagerService
         {
             SsoProvider.Apple => _options.Ios.AppleAuthMethod switch
             {
-                SsoAuthMethod.Browser => await SignInInBrowser(() => BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken)),
+                SsoAuthMethod.Browser => await ReturnErrorsAsResult(() => PerformAppleSignInInBrowser(nonce, cancellationToken)),
                 _ => await ReturnErrorsAsResult(() => PerformAppleSignIn(nonce, cancellationToken))
             },
-            SsoProvider.Google => await SignInInBrowser(() => BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, nonce, cancellationToken)),
+            SsoProvider.Google => await ReturnErrorsAsResult(() => PerformGoogleSignIn(null, nonce, cancellationToken)),
             _ => Failure(CredentialManagerError.NotSupported, $"Unsupported SSO provider: {resolvedProvider}")
         };
     }
@@ -125,21 +130,30 @@ public partial class CredentialManagerService
     }
 
     /// <summary>
-    /// <see cref="GetSavedCredential(string?, CancellationToken)"/> cannot offer a browser sign-in, so after one it must
-    /// not offer the account from before either.
+    /// <see cref="GetSavedCredential(string?, CancellationToken)"/> cannot offer an Apple sign-in made in the browser, so
+    /// after one it must not offer the account from before either.
     /// </summary>
-    private Task<CredentialManagerResultDto<CredentialDto>> SignInInBrowser(Func<Task<CredentialManagerResultDto<CredentialDto>>> signIn)
+    private async Task<CredentialManagerResultDto<CredentialDto>> PerformAppleSignInInBrowser(string? nonce, CancellationToken cancellationToken)
     {
-        return ReturnErrorsAsResult(async () =>
+        var result = await BrowserSignIn.SignInWithAppleAsync(_options, nonce, cancellationToken);
+        if (result.IsSuccess)
         {
-            var result = await signIn();
-            if (result.IsSuccess)
-            {
-                LastSignInStore.Remove();
-            }
+            LastSignInStore.Remove();
+        }
 
-            return result;
-        });
+        return result;
+    }
+
+    private async Task<CredentialManagerResultDto<CredentialDto>> PerformGoogleSignIn(string? accountHint, string? nonce, CancellationToken cancellationToken)
+    {
+        var result = await BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, accountHint, nonce, cancellationToken);
+        var googleAccount = result.Data?.GoogleIdTokenCredential;
+        if (googleAccount is not null)
+        {
+            LastSignInStore.Save(new LastSignIn(LastSignInMethod.Google, googleAccount.Id));
+        }
+
+        return result;
     }
 
     private async Task<CredentialManagerResultDto<CredentialDto>> ReadPasswordCredential(CancellationToken cancellationToken)

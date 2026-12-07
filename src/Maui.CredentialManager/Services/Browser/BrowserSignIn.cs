@@ -130,7 +130,14 @@ internal static class BrowserSignIn
     /// Google sign-in for iOS: authorization code with PKCE against the iOS client, redirecting to its reversed client ID,
     /// then the code is exchanged for the ID token. iOS clients have no secret, so no server is involved.
     /// </summary>
-    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithGoogleWithPkceAsync(CredentialManagerOptions options, string? requestedNonce, CancellationToken cancellationToken)
+    /// <param name="options">Needs <see cref="IosCredentialOptions.GoogleClientId"/>.</param>
+    /// <param name="accountHint">
+    /// The email of the account to sign in, or null to let the user choose. Google's refresh token would sign it in without
+    /// a browser, but Google puts no nonce into a refreshed ID token, so a backend that checks it would reject the token.
+    /// </param>
+    /// <param name="requestedNonce">Put into the ID token; a random one when null.</param>
+    /// <param name="cancellationToken">Cancels the sign-in.</param>
+    public static async Task<CredentialManagerResultDto<CredentialDto>> SignInWithGoogleWithPkceAsync(CredentialManagerOptions options, string? accountHint, string? requestedNonce, CancellationToken cancellationToken)
     {
         var clientId = options.Ios.GoogleClientId;
         if (string.IsNullOrEmpty(clientId) || !clientId.EndsWith(GoogleClientIdSuffix, StringComparison.Ordinal))
@@ -143,19 +150,27 @@ internal static class BrowserSignIn
         var nonce = requestedNonce ?? CreateRandomValue();
         var codeVerifier = CreateRandomValue();
         var codeChallenge = Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
-        var authorizationUrl = BuildUrl(GoogleAuthorizationEndpoint, new Dictionary<string, string>
+        var parameters = new Dictionary<string, string>
         {
             ["client_id"] = clientId,
             ["redirect_uri"] = redirectUri,
             ["response_type"] = "code",
             ["scope"] = GoogleScopes,
-            ["prompt"] = "select_account",
             ["code_challenge"] = codeChallenge,
             ["code_challenge_method"] = "S256",
             ["state"] = state,
             ["nonce"] = nonce
-        });
+        };
+        if (string.IsNullOrEmpty(accountHint))
+        {
+            parameters["prompt"] = "select_account";
+        }
+        else
+        {
+            parameters["login_hint"] = accountHint;
+        }
 
+        var authorizationUrl = BuildUrl(GoogleAuthorizationEndpoint, parameters);
         var result = await AuthenticateInBrowser(authorizationUrl, redirectUri, cancellationToken);
         var callbackError = ReadCallbackError(result, state);
         if (callbackError is not null)

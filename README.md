@@ -95,11 +95,17 @@ soon as a sign-in page opens.
 
 - **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
   account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
-- **iOS** offers the last of the password saved by `CreatePasswordCredential` and the native Sign in with Apple. Both
-  survive reinstalling the app. After a browser sign-in, which every Google sign-in on iOS is, it offers nothing until
-  one of those two is used again. The password is protected by Face ID, Touch ID or the passcode: add
-  `NSFaceIDUsageDescription` to `Info.plist` and set `options.Ios.PasswordAccessReason`. `DeleteSavedCredential` removes
-  both, for example when the server no longer accepts the password.
+- **iOS** offers the last of these three. They survive reinstalling the app. Call `DeleteSavedCredential` when the server
+  no longer accepts the password, and when the user deletes their account: otherwise iOS still offers it, and signing in
+  could create it again.
+
+  | Last sign-in | What the user sees |
+  |--------------|--------------------|
+  | The password saved by `CreatePasswordCredential` | Face ID, Touch ID or the passcode. Add `NSFaceIDUsageDescription` to `Info.plist` and set `options.Ios.PasswordAccessReason` |
+  | Native Sign in with Apple | Apple's sheet |
+  | Google through `ContinueWithSso` | iOS asks whether the app may use accounts.google.com to sign in, then the browser opens on that account, where Google may ask to confirm it |
+
+  After Sign in with Apple in the browser it offers nothing until one of the three is used again.
 
 Call `ReportOtherSignIn` after a sign-in that did not go through `ICredentialManagerService`, such as your own Google
 sign-in, a passkey or a typed password. Otherwise iOS offers the account the user had before it.
@@ -224,7 +230,7 @@ ID tokens carry the App ID's bundle ID from the native sign-in and the Services 
 | Password credentials | Credential Manager API | Keychain Services |
 | Google Sign-In | Native (Credential Manager) or browser | Browser (code + PKCE) |
 | Apple Sign-In | Browser | Native (ASAuthorization) or browser |
-| Returning users | Credential Manager API | Keychain + native Apple |
+| Returning users | Credential Manager API | Keychain, native Apple or Google in the browser |
 | Clear credential state | ClearCredentialState API | nothing to clear |
 
 ## License

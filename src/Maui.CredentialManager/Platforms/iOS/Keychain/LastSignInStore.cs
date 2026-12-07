@@ -15,6 +15,7 @@ internal sealed class LastSignInStore
     /// </summary>
     private const string PasswordMethodName = "password";
     private const string AppleMethodName = "apple";
+    private const string GoogleMethodName = "google";
 
     private readonly string _keychainService;
 
@@ -27,9 +28,12 @@ internal sealed class LastSignInStore
     {
         Remove();
 
-        var methodName = lastSignIn.Method == LastSignInMethod.Apple
-            ? AppleMethodName
-            : PasswordMethodName;
+        var methodName = lastSignIn.Method switch
+        {
+            LastSignInMethod.Apple => AppleMethodName,
+            LastSignInMethod.Google => GoogleMethodName,
+            _ => PasswordMethodName
+        };
         SecKeyChain.Add(new SecRecord(SecKind.GenericPassword)
         {
             Service = _keychainService,
@@ -57,6 +61,7 @@ internal sealed class LastSignInStore
         {
             PasswordMethodName => new LastSignIn(LastSignInMethod.Password, userId),
             AppleMethodName => new LastSignIn(LastSignInMethod.Apple, userId),
+            GoogleMethodName => new LastSignIn(LastSignInMethod.Google, userId),
             _ => null
         };
     }
