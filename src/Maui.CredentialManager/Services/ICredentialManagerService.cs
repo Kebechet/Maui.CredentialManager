@@ -39,9 +39,10 @@ public interface ICredentialManagerService
     /// (<see cref="CredentialManagerError.NoCredential"/>).
     /// <para>Android offers the saved passwords and the Google accounts that signed in to this app; a single Google
     /// account signs in without a tap unless <see cref="ClearCredentialState"/> was called since.</para>
-    /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/> and the native Sign in
-    /// with Apple. Both survive reinstalling the app. After a sign-in through the browser, or one reported with
-    /// <see cref="ReportOtherSignIn(string?, CancellationToken)"/>, it offers nothing until one of those two is used
+    /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/>, the native Sign in with
+    /// Apple and Google. They survive reinstalling the app. Google opens in the browser, so iOS first asks the user whether
+    /// the app may use accounts.google.com to sign in. After Sign in with Apple in the browser, or a sign-in reported with
+    /// <see cref="ReportOtherSignIn(string?, CancellationToken)"/>, it offers nothing until one of those three is used
     /// again.</para>
     /// </summary>
     /// <param name="nonce">See <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>.</param>
