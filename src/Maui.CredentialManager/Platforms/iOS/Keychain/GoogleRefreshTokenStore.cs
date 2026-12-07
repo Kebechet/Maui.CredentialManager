@@ -26,17 +26,23 @@ internal sealed class GoogleRefreshTokenStore
         SecKeyChain.Add(record);
     }
 
-    public string? Read(string accountId)
+    public (SecStatusCode Status, string? RefreshToken) Read(string accountId)
     {
         var record = SecKeyChain.QueryAsRecord(CreateQuery(accountId), out var status);
-        return status != SecStatusCode.Success || record?.ValueData is null
+        var refreshToken = record?.ValueData is null
             ? null
             : NSString.FromData(record.ValueData, NSStringEncoding.UTF8)?.ToString();
+        return (status, refreshToken);
     }
 
     public void Remove(string accountId)
     {
         SecKeyChain.Remove(CreateQuery(accountId));
+    }
+
+    public SecStatusCode RemoveAll()
+    {
+        return SecKeyChain.Remove(new SecRecord(SecKind.GenericPassword) { Service = _keychainService });
     }
 
     private SecRecord CreateQuery(string accountId)

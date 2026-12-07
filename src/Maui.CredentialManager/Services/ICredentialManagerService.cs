@@ -76,7 +76,8 @@ public interface ICredentialManagerService
     /// <summary>
     /// Call it when the user signs out. Android's credential providers forget the sign-in, so
     /// <see cref="GetSavedCredential(string?, CancellationToken)"/> does not sign the user straight back in; stored
-    /// credentials are kept. iOS never signs a user in without asking, so there it does nothing.
+    /// credentials are kept. iOS never signs a user in without asking; there it deletes the tokens that
+    /// <see cref="RevokeGoogleAccess"/> needs, so call that one first.
     /// </summary>
     Task<CredentialManagerResultDto<bool>> ClearCredentialState(
         CancellationToken cancellationToken);
@@ -95,11 +96,10 @@ public interface ICredentialManagerService
     /// and Google asks for consent again at the next sign-in.
     /// <para>Google revokes the access of the whole Google Cloud project, so the user's other devices and the project's
     /// other apps and websites lose it too.</para>
-    /// <para>When there is nothing to revoke, the result is <see cref="CredentialManagerError.NoCredential"/>. On Android
-    /// that is also the result when the Google account is not on the phone. On iOS it is also the result when the account
-    /// did not sign in on this device through
-    /// <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>, or when Google no longer accepts that
-    /// sign-in's token, which happens six months after it.</para>
+    /// <para>The result is <see cref="CredentialManagerError.NoCredential"/> when there is no access, but also when this
+    /// device cannot revoke it. On Android that is when the Google account is not on the phone. On iOS it is when the
+    /// account has not signed in with Google through this interface since the last <see cref="ClearCredentialState"/>, or
+    /// did so over six months ago, after which Google does not accept the sign-in's token.</para>
     /// </summary>
     /// <param name="accountId">The <see cref="GoogleIdTokenCredentialDto.Id"/> of the sign-in, in the same case.</param>
     /// <param name="cancellationToken">Stops waiting; Google may still revoke the access.</param>

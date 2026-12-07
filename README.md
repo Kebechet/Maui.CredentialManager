@@ -67,7 +67,7 @@ await CredentialManagerService.ReportOtherSignIn(cancellationToken);
 // The user signed out
 await CredentialManagerService.ClearCredentialState(cancellationToken);
 
-// The user deleted their account
+// The user deleted their account, see "Account deletion" below
 await CredentialManagerService.RevokeGoogleAccess(googleAccountId, cancellationToken);
 ```
 
@@ -77,7 +77,7 @@ a failure; `ErrorMessage` is for logs.
 | `Error` | Meaning |
 |---------|---------|
 | `Cancelled` | the user closed the UI, or the app cancelled the token |
-| `NoCredential` | there is nothing saved to offer, or no access to revoke |
+| `NoCredential` | there is nothing saved to offer, or no access that this device can revoke |
 | `NotConfigured` | an option this call needs is not set |
 | `NotSupported` | the platform or the device cannot do it |
 | `Failed` | anything else |
@@ -115,21 +115,24 @@ sign-in, a passkey or a typed password. Otherwise iOS offers the account the use
 ### Account deletion
 
 After a user deletes their account, `GetSavedCredential` can still offer it, and signing in could create it again. To
-prevent that:
+prevent that, do this in this order:
 
-| They signed in with | Do this |
-|---------------------|---------|
-| Google | call `RevokeGoogleAccess` with the `GoogleIdTokenCredential.Id` of that sign-in |
-| Apple | [revoke their tokens](https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens) on your backend, which gets them for the `AppleIdCredential.AuthorizationCode` of that sign-in |
-| anything, on iOS | call `DeleteSavedCredential` |
+1. If they signed in with Google, call `RevokeGoogleAccess` with the `GoogleIdTokenCredential.Id` of that sign-in.
+2. If they signed in with Apple, [revoke their tokens](https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens)
+   on your backend, which gets them for the `AppleIdCredential.AuthorizationCode` of that sign-in.
+3. On iOS, call `DeleteSavedCredential`.
+4. Call `ClearCredentialState`, as at every sign-out. On Android it keeps `GetSavedCredential` from signing the user
+   straight back in if step 1 failed. ⚠️ On iOS, step 1 does nothing after it.
 
 `RevokeGoogleAccess` shows nothing to the user, and Google asks for their consent again at the next sign-in. The user's
 other Android devices can offer the account for a while longer.
 
 - ⚠️ Google revokes the access of your whole Google Cloud project, so the project's other apps and websites lose it too.
-- It can do nothing (`NoCredential`) on an Android phone without that Google account, or on an iPhone where the user did
-  not sign in with it through `ContinueWithSso` in the last six months. Without Google Play services, Android returns
-  `NotSupported`. The user can always remove the access [in their Google account](https://myaccount.google.com/connections).
+- On iOS it needs the refresh token of the Google sign-in. The library keeps that in the Keychain, on this device only,
+  until `RevokeGoogleAccess` or `ClearCredentialState` deletes it. Google stops accepting it after six months.
+- It returns `NoCredential` when this device cannot revoke the access: on iOS without that token, on Android when the
+  Google account is not on the phone. Without Google Play services, Android returns `NotSupported`. The user can always
+  remove the access [in their Google account](https://myaccount.google.com/connections).
 
 ### Accessing platform-specific features
 
@@ -258,7 +261,7 @@ ID tokens carry the App ID's bundle ID from the native sign-in and the Services 
 | Google Sign-In | Native (Credential Manager) or browser | Browser (code + PKCE) |
 | Apple Sign-In | Browser | Native (ASAuthorization) or browser |
 | Returning users | Credential Manager API | Keychain, native Apple or Google in the browser |
-| Clear credential state | ClearCredentialState API | nothing to clear |
+| Clear credential state | ClearCredentialState API | deletes the Google refresh tokens |
 | Revoke Google access | Google Play services | Google's revocation endpoint |
 
 ## License

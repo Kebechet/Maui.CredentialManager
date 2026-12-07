@@ -97,7 +97,13 @@ public partial class CredentialManagerService
 
     public partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
     {
-        return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
+        return ReturnErrorsAsResult(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var status = GoogleRefreshTokenStore.RemoveAll();
+            return Task.FromResult(KeychainRemoval(status));
+        });
     }
 
     public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(CancellationToken cancellationToken)
@@ -116,9 +122,9 @@ public partial class CredentialManagerService
     {
         return ReturnErrorsAsResult(async () =>
         {
-            var refreshToken = GoogleRefreshTokenStore.Read(accountId);
+            var (status, refreshToken) = GoogleRefreshTokenStore.Read(accountId);
             var result = refreshToken is null
-                ? CredentialManagerResultDto<bool>.Failure(CredentialManagerError.NoCredential, "The account did not sign in with Google on this device")
+                ? KeychainFailure<bool>(status)
                 : await BrowserSignIn.RevokeGoogleAccessAsync(refreshToken, cancellationToken);
             if (result.Error is not null and not CredentialManagerError.NoCredential)
             {
