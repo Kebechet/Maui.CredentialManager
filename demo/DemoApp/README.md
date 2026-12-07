@@ -10,6 +10,7 @@ Targets `net10.0-android` and `net10.0-ios`.
 - SSO with Google, Apple or PlatformDefault (Google on Android, Apple on iOS), with a Native / Browser switch
   for the provider that has both (Google on Android, Apple on iOS)
 - Clear credential state
+- Revoke Google access
 
 The result panel shows the returned claims and the ID token's `aud`, so you can see which client a token was
 issued for.

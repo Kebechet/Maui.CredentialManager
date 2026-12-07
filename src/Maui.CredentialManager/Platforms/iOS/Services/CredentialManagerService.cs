@@ -24,6 +24,8 @@ public partial class CredentialManagerService
 
     private LastSignInStore LastSignInStore => new(KeychainServer);
 
+    private GoogleRefreshTokenStore GoogleRefreshTokenStore => new(KeychainServer);
+
     public partial Task<CredentialManagerResultDto<bool>> CreatePasswordCredential(
         PasswordCredentialDto passwordCredential, CancellationToken cancellationToken)
     {
@@ -95,7 +97,13 @@ public partial class CredentialManagerService
 
     public partial Task<CredentialManagerResultDto<bool>> ClearCredentialState(CancellationToken cancellationToken)
     {
-        return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
+        return ReturnErrorsAsResult(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var status = GoogleRefreshTokenStore.RemoveAll();
+            return Task.FromResult(KeychainRemoval(status));
+        });
     }
 
     public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(CancellationToken cancellationToken)
@@ -107,6 +115,29 @@ public partial class CredentialManagerService
             LastSignInStore.Remove();
             var status = _iosService.RemovePasswords(KeychainServer);
             return Task.FromResult(KeychainRemoval(status));
+        });
+    }
+
+    public partial Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(string accountId, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(async () =>
+        {
+            var (status, refreshToken) = GoogleRefreshTokenStore.Read(accountId);
+            var result = refreshToken is null
+                ? KeychainFailure<bool>(status)
+                : await BrowserSignIn.RevokeGoogleAccessAsync(refreshToken, cancellationToken);
+            if (result.Error is not null and not CredentialManagerError.NoCredential)
+            {
+                return result;
+            }
+
+            GoogleRefreshTokenStore.Remove(accountId);
+            if (LastSignInStore.Read() == new LastSignIn(LastSignInMethod.Google, accountId))
+            {
+                LastSignInStore.Remove();
+            }
+
+            return result;
         });
     }
 
@@ -146,11 +177,15 @@ public partial class CredentialManagerService
 
     private async Task<CredentialManagerResultDto<CredentialDto>> PerformGoogleSignIn(string? accountHint, string? nonce, CancellationToken cancellationToken)
     {
-        var result = await BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, accountHint, nonce, cancellationToken);
+        var (result, refreshToken) = await BrowserSignIn.SignInWithGoogleWithPkceAsync(_options, accountHint, nonce, cancellationToken);
         var googleAccount = result.Data?.GoogleIdTokenCredential;
         if (googleAccount is not null)
         {
             LastSignInStore.Save(new LastSignIn(LastSignInMethod.Google, googleAccount.Id));
+            if (!string.IsNullOrEmpty(refreshToken))
+            {
+                GoogleRefreshTokenStore.Save(googleAccount.Id, refreshToken);
+            }
         }
 
         return result;

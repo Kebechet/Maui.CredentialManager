@@ -11,7 +11,7 @@ public enum CredentialManagerError
     Cancelled = 1,
 
     /// <summary>
-    /// There is no saved credential to offer.
+    /// There is no saved credential to offer, or no access that this device can revoke.
     /// </summary>
     NoCredential,
 

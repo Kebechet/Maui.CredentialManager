@@ -48,6 +48,12 @@ public partial class CredentialManagerService
         return NotSupported<bool>();
     }
 
+    public partial Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(
+        string accountId, CancellationToken cancellationToken)
+    {
+        return NotSupported<bool>();
+    }
+
     public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
         string? passwordId, CancellationToken cancellationToken)
     {

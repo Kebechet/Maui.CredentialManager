@@ -1,4 +1,5 @@
 using Android.Gms.Common;
+using Android.Gms.Common.Apis;
 using AndroidX.Credentials;
 using AndroidX.Credentials.Exceptions;
 using Google.Android.Libraries.Identity.GoogleId;
@@ -18,9 +19,6 @@ public partial class CredentialManagerService
     private const string GoogleReauthFailedMessage = "Account reauth failed";
 
     private readonly CredentialManagerAndroidService _androidService;
-
-    private static bool _areGooglePlayServicesAvailable =>
-        GoogleApiAvailability.Instance.IsGooglePlayServicesAvailable(Platform.AppContext) == ConnectionResult.Success;
 
     public CredentialManagerService(CredentialManagerAndroidService androidService, CredentialManagerOptions options)
     {
@@ -88,6 +86,17 @@ public partial class CredentialManagerService
             "An Android app cannot delete the credentials in the user's password provider"));
     }
 
+    public partial Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(string accountId, CancellationToken cancellationToken)
+    {
+        return ReturnErrorsAsResult(async () =>
+        {
+            var isRevoked = await _androidService.RevokeGoogleAccessAsync(accountId, cancellationToken);
+            return isRevoked
+                ? CredentialManagerResultDto<bool>.Success(true)
+                : CredentialManagerResultDto<bool>.Failure(CredentialManagerError.NoCredential, "There is no Google access to revoke");
+        });
+    }
+
     public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(string? passwordId, CancellationToken cancellationToken)
     {
         return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
@@ -135,7 +144,7 @@ public partial class CredentialManagerService
                 var response = await _androidService.SignInWithGoogleAsync(nonce, null, cancellationToken);
                 return MapGetCredentialResponse(response);
             }
-            catch (NoCredentialException e) when (!_areGooglePlayServicesAvailable)
+            catch (NoCredentialException e) when (CredentialManagerAndroidService.GooglePlayServicesStatus != ConnectionResult.Success)
             {
                 // Android 14+ reports missing Play services with the same exception as a missing Google account;
                 // older versions throw GetCredentialProviderConfigurationException, which is NotSupported already.
@@ -204,6 +213,9 @@ public partial class CredentialManagerService
             GetCredentialProviderConfigurationException or GetCredentialUnsupportedException => CredentialManagerError.NotSupported,
             CreateCredentialProviderConfigurationException or CreateCredentialUnsupportedException or CreateCredentialNoCreateOptionException => CredentialManagerError.NotSupported,
             ClearCredentialProviderConfigurationException or ClearCredentialUnsupportedException => CredentialManagerError.NotSupported,
+            GooglePlayServicesNotAvailableException => CredentialManagerError.NotSupported,
+            // Revoking Google access shows no UI to cancel: this says that the account is not on the phone.
+            ApiException apiException when apiException.StatusCode == CommonStatusCodes.Canceled => CredentialManagerError.NoCredential,
             _ => CredentialManagerError.Failed
         };
     }

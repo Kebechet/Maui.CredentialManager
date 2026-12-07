@@ -37,6 +37,9 @@ public partial class CredentialManagerService : ICredentialManagerService
     public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
         CancellationToken cancellationToken);
 
+    public partial Task<CredentialManagerResultDto<bool>> RevokeGoogleAccess(
+        string accountId, CancellationToken cancellationToken);
+
     public Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
         CancellationToken cancellationToken)
     {
@@ -62,7 +65,8 @@ public partial class CredentialManagerService : ICredentialManagerService
         {
             return await run();
         }
-        catch (OperationCanceledException e)
+        // HttpClient reports its timeout as a cancelled task.
+        catch (OperationCanceledException e) when (e.InnerException is not TimeoutException)
         {
             return CredentialManagerResultDto<TData>.Failure(CredentialManagerError.Cancelled, e.Message);
         }
