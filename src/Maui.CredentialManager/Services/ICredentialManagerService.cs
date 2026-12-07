@@ -80,9 +80,9 @@ public interface ICredentialManagerService
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Deletes what <see cref="GetSavedCredential(string?, CancellationToken)"/> offers, for example a password the
-    /// server no longer accepts. iOS only: on Android the user's password provider owns the credentials and an app
-    /// cannot delete them (<see cref="CredentialManagerError.NotSupported"/>).
+    /// Deletes what <see cref="GetSavedCredential(string?, CancellationToken)"/> offers. Call it when the server no longer
+    /// accepts the saved password, and when the user deletes their account. iOS only: on Android the user's password
+    /// provider owns the credentials and an app cannot delete them (<see cref="CredentialManagerError.NotSupported"/>).
     /// </summary>
     Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
         CancellationToken cancellationToken);

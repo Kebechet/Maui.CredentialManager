@@ -95,8 +95,9 @@ soon as a sign-in page opens.
 
 - **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
   account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
-- **iOS** offers the last of these three. They survive reinstalling the app, and `DeleteSavedCredential` removes them, for
-  example when the server no longer accepts the password.
+- **iOS** offers the last of these three. They survive reinstalling the app. Call `DeleteSavedCredential` when the server
+  no longer accepts the password, and when the user deletes their account: otherwise iOS still offers it, and signing in
+  could create it again.
 
   | Last sign-in | What the user sees |
   |--------------|--------------------|
