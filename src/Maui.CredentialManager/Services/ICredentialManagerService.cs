@@ -40,8 +40,9 @@ public interface ICredentialManagerService
     /// <para>Android offers the saved passwords and the Google accounts that signed in to this app; a single Google
     /// account signs in without a tap unless <see cref="ClearCredentialState"/> was called since.</para>
     /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/> and the native Sign in
-    /// with Apple, and nothing once the user has signed in through the browser instead or
-    /// <see cref="ReportOtherSignIn"/> was called. Both survive reinstalling the app.</para>
+    /// with Apple. Both survive reinstalling the app. After a sign-in through the browser, or one reported with
+    /// <see cref="ReportOtherSignIn(string?, CancellationToken)"/>, it offers nothing until one of those two is used
+    /// again.</para>
     /// </summary>
     /// <param name="nonce">See <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -72,7 +73,7 @@ public interface ICredentialManagerService
     /// <summary>
     /// Call it when the user signs out. Android's credential providers forget the sign-in, so
     /// <see cref="GetSavedCredential(string?, CancellationToken)"/> does not sign the user straight back in; stored
-    /// credentials are kept. iOS has nothing to forget, as it always asks the user, so there it does nothing.
+    /// credentials are kept. iOS never signs a user in without asking, so there it does nothing.
     /// </summary>
     Task<CredentialManagerResultDto<bool>> ClearCredentialState(
         CancellationToken cancellationToken);
@@ -86,11 +87,21 @@ public interface ICredentialManagerService
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Call it when the user signs in without this library, for example with the app's own Google sign-in or with a
-    /// password they do not save, so that <see cref="GetSavedCredential(string?, CancellationToken)"/> does not offer the
-    /// account they had before. The stored password is kept. Only iOS remembers the last sign-in; on Android this does
-    /// nothing.
+    /// <see cref="ReportOtherSignIn(string?, CancellationToken)"/> for a sign-in without a password.
     /// </summary>
     Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Call it when the user signs in other than through this interface, for example with the app's own Google sign-in or
+    /// a typed password, so that <see cref="GetSavedCredential(string?, CancellationToken)"/> does not offer the account
+    /// they had before. The stored password is kept. Only iOS remembers the last sign-in; on Android this does nothing.
+    /// </summary>
+    /// <param name="passwordId">
+    /// The <see cref="PasswordCredentialDto.Id"/> the user signed in with, or null for a sign-in without a password. If
+    /// that is the account iOS would offer anyway, it still does.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
+        string? passwordId, CancellationToken cancellationToken);
 }

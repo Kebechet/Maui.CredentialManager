@@ -49,7 +49,7 @@ public partial class CredentialManagerService
     }
 
     public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
-        CancellationToken cancellationToken)
+        string? passwordId, CancellationToken cancellationToken)
     {
         return NotSupported<bool>();
     }

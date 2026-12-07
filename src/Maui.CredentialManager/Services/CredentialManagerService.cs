@@ -37,8 +37,14 @@ public partial class CredentialManagerService : ICredentialManagerService
     public partial Task<CredentialManagerResultDto<bool>> DeleteSavedCredential(
         CancellationToken cancellationToken);
 
+    public Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
+        CancellationToken cancellationToken)
+    {
+        return ReportOtherSignIn(null, cancellationToken);
+    }
+
     public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(
-        CancellationToken cancellationToken);
+        string? passwordId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Names the platform's own exceptions. Cancelled tasks are handled before it.

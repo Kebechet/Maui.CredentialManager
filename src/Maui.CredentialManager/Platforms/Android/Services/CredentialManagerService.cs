@@ -84,7 +84,7 @@ public partial class CredentialManagerService
             "An Android app cannot delete the credentials in the user's password provider"));
     }
 
-    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(string? passwordId, CancellationToken cancellationToken)
     {
         return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
     }

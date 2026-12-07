@@ -61,7 +61,7 @@ var ssoResult = await CredentialManagerService.ContinueWithSso(
 // Offer a returning user the account they used before
 var savedResult = await CredentialManagerService.GetSavedCredential(nonce, cancellationToken);
 
-// The user signed in without this library
+// The user signed in some other way
 await CredentialManagerService.ReportOtherSignIn(cancellationToken);
 
 // The user signed out
@@ -95,14 +95,14 @@ soon as a sign-in page opens.
 
 - **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
   account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
-- **iOS** offers the last of the password saved by `CreatePasswordCredential` and the native Sign in with Apple. Once the
-  user has signed in through the browser instead, which includes Google, it offers nothing. The password is protected by
-  Face ID, Touch ID or the passcode: add `NSFaceIDUsageDescription` to `Info.plist` and set
-  `options.Ios.PasswordAccessReason`. Both survive reinstalling the app. `DeleteSavedCredential` removes them, for
-  example when the server no longer accepts the password.
+- **iOS** offers the last of the password saved by `CreatePasswordCredential` and the native Sign in with Apple. Both
+  survive reinstalling the app. After a browser sign-in, which every Google sign-in on iOS is, it offers nothing until
+  one of those two is used again. The password is protected by Face ID, Touch ID or the passcode: add
+  `NSFaceIDUsageDescription` to `Info.plist` and set `options.Ios.PasswordAccessReason`. `DeleteSavedCredential` removes
+  both, for example when the server no longer accepts the password.
 
-Call `ReportOtherSignIn` after a sign-in this library did not do, such as your own Google sign-in or a password the user
-did not save. Otherwise iOS offers the account the user had before it.
+Call `ReportOtherSignIn` after a sign-in that did not go through `ICredentialManagerService`, such as your own Google
+sign-in, a passkey or a typed password. Otherwise iOS offers the account the user had before it.
 
 ### Accessing platform-specific features
 

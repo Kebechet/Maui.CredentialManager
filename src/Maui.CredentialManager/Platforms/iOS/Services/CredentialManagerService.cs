@@ -105,11 +105,19 @@ public partial class CredentialManagerService
         });
     }
 
-    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<bool>> ReportOtherSignIn(string? passwordId, CancellationToken cancellationToken)
     {
         return ReturnErrorsAsResult(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            var lastSignIn = LastSignInStore.Read();
+            var isPasswordOnOffer = lastSignIn?.Method == LastSignInMethod.Password &&
+                string.Equals(lastSignIn.UserId, passwordId, StringComparison.OrdinalIgnoreCase);
+            if (isPasswordOnOffer)
+            {
+                return Task.FromResult(CredentialManagerResultDto<bool>.Success(true));
+            }
 
             var status = LastSignInStore.Remove();
             return Task.FromResult(KeychainRemoval(status));

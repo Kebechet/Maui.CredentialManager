@@ -48,9 +48,13 @@
             @if (isLoading && activeAction == "saved") { <span class="spinner"></span> }
             Get Saved Credential
         </button>
-        <button class="btn" disabled="@isLoading" @onclick="ReportOtherSignIn">
+        <button class="btn" disabled="@isLoading" @onclick="() => ReportOtherSignIn(null)">
             @if (isLoading && activeAction == "other") { <span class="spinner"></span> }
             Report Other Sign-In
+        </button>
+        <button class="btn" disabled="@isLoading" @onclick="() => ReportOtherSignIn(username)">
+            @if (isLoading && activeAction == "other") { <span class="spinner"></span> }
+            Report Typed Password
         </button>
         <button class="btn btn-danger" disabled="@isLoading" @onclick="DeleteSavedCredential">
             @if (isLoading && activeAction == "delete") { <span class="spinner"></span> }
@@ -326,11 +330,11 @@
         });
     }
 
-    private async Task ReportOtherSignIn()
+    private async Task ReportOtherSignIn(string? passwordId)
     {
         await RunAction("other", async ct =>
         {
-            var result = await CredentialManager.ReportOtherSignIn(ct);
+            var result = await CredentialManager.ReportOtherSignIn(passwordId, ct);
             SetResult(result, "Other sign-in reported");
         });
     }
