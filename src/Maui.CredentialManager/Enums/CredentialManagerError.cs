@@ -1,4 +1,4 @@
-namespace Maui.CredentialManager.Models;
+namespace Maui.CredentialManager.Enums;
 
 /// <summary>
 /// Why an operation gave no result, so an app can stay silent, offer another way to sign in or report a failure.
@@ -26,7 +26,7 @@ public enum CredentialManagerError
     NotSupported,
 
     /// <summary>
-    /// Anything else; <see cref="CredentialManagerResultDto{TData}.ErrorMessage"/> says what.
+    /// Anything else; <see cref="Models.CredentialManagerResultDto{TData}.ErrorMessage"/> says what.
     /// </summary>
     Failed
 }

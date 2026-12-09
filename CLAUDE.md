@@ -112,4 +112,5 @@ Everything is registered `AddSingleton`: the options, the platform service and `
 ## Conventions
 
 - Code style is enforced via `.editorconfig`. The codebase uses file-scoped namespaces, nullable reference types, and `string.IsNullOrEmpty` for guards.
+- Enums live in `Enums/` (namespace `Maui.CredentialManager.Enums`), DTOs and options classes in `Models/`. An enum is not a model, even when a DTO or an options class is its only user.
 - Per-method/per-type XML docs are required (`GenerateDocumentationFile` is on) — keep the interface docs accurate since they document platform divergence.

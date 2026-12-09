@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Maui.CredentialManager.Enums;
 
 namespace Maui.CredentialManager.Models;
 

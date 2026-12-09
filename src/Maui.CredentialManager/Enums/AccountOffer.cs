@@ -1,4 +1,4 @@
-namespace Maui.CredentialManager.Models;
+namespace Maui.CredentialManager.Enums;
 
 /// <summary>
 /// Which accounts <see cref="Services.ICredentialManagerService.GetSavedCredential(AccountOffer, string?, CancellationToken)"/>

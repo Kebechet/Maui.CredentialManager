@@ -3,6 +3,7 @@ using Android.Gms.Common.Apis;
 using AndroidX.Credentials;
 using AndroidX.Credentials.Exceptions;
 using Google.Android.Libraries.Identity.GoogleId;
+using Maui.CredentialManager.Enums;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;

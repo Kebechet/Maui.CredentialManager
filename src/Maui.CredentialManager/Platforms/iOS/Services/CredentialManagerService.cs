@@ -1,5 +1,6 @@
 using AuthenticationServices;
 using Foundation;
+using Maui.CredentialManager.Enums;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.iOS.Keychain;

@@ -1,4 +1,4 @@
-namespace Maui.CredentialManager.Models.Options;
+namespace Maui.CredentialManager.Enums;
 
 public enum SsoAuthMethod
 {
