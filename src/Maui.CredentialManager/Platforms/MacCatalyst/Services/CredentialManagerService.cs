@@ -25,7 +25,7 @@ public partial class CredentialManagerService
     }
 
     public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
-        string? nonce, CancellationToken cancellationToken)
+        AccountOffer accountOffer, string? nonce, CancellationToken cancellationToken)
     {
         return NotSupported<CredentialDto>();
     }

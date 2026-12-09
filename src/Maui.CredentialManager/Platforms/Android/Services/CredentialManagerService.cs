@@ -41,13 +41,30 @@ public partial class CredentialManagerService
         return GetCredential(new GetCredentialOptionsDto { AreGoogleAccountsIncluded = false }, cancellationToken);
     }
 
-    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(string? nonce, CancellationToken cancellationToken)
+    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(AccountOffer accountOffer, string? nonce, CancellationToken cancellationToken)
     {
-        return GetCredential(
+        var usedInAppResult = await GetCredential(
             new GetCredentialOptionsDto
             {
                 OnlyAuthorizedAccounts = true,
                 IsCredentialAutoSelectEnabled = true,
+                GoogleNonce = nonce,
+                PreferImmediatelyAvailableCredentials = true
+            },
+            cancellationToken);
+        if (accountOffer == AccountOffer.UsedInApp ||
+            usedInAppResult.Error != CredentialManagerError.NoCredential ||
+            string.IsNullOrEmpty(_options.GoogleServerClientId))
+        {
+            return usedInAppResult;
+        }
+
+        // Google's order for sign-up: the other accounts only once no account of this app and no password was found.
+        //https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation#use-other
+        return await GetCredential(
+            new GetCredentialOptionsDto
+            {
+                ArePasswordsIncluded = false,
                 GoogleNonce = nonce,
                 PreferImmediatelyAvailableCredentials = true
             },
