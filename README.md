@@ -126,6 +126,11 @@ them too, because the library offers it in the same first request. Google's bott
 a Google account new to the app also confirms Google's consent screen. It needs `GoogleServerClientId`, or the result is
 `NotConfigured`. Unlike the button flow of `ContinueWithSso`, it shows nothing when the device has no Google account.
 
+⚠️ On Android 13 and older, Google stops showing its sheet to the app for a while after the user has dismissed it a few
+times in a row (four times on Android 13). `GetSavedCredential` then returns `NoCredential` with nothing on screen, with
+either `AccountOffer`, and a sign-in in between does not end it. `ContinueWithSso` keeps working, so keep a sign-in
+button on the page.
+
 Call `ReportOtherSignIn` after a sign-in that did not go through `ICredentialManagerService`, such as your own Google
 sign-in, a passkey or a typed password. Otherwise iOS offers the account the user had before it.
 

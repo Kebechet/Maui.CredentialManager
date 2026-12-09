@@ -43,7 +43,10 @@ public interface ICredentialManagerService
     /// <see cref="AccountOffer.AllOnDevice"/> and none of those, it then offers every Google account on the device: the
     /// user picks one and, the first time, confirms Google's consent screen. Without
     /// <see cref="Models.Options.CredentialManagerOptions.GoogleServerClientId"/> that step returns
-    /// <see cref="CredentialManagerError.NotConfigured"/>.</para>
+    /// <see cref="CredentialManagerError.NotConfigured"/>. On Android 13 and older, after the user has dismissed Google's
+    /// sheet a few times in a row, Google stops showing it to the app for a while and the result is
+    /// <see cref="CredentialManagerError.NoCredential"/>; <see cref="ContinueWithSso(SsoProvider, string?, CancellationToken)"/>
+    /// keeps working.</para>
     /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/>, the native Sign in with
     /// Apple and Google, whatever the <paramref name="accountOffer"/>. They survive reinstalling the app. Google opens in
     /// the browser, so iOS first asks the user whether the app may use accounts.google.com to sign in. After Sign in with
