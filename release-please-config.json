@@ -19,6 +19,7 @@
         { "type": "fix",   "section": "Bug Fixes" },
         { "type": "perf",  "section": "Performance" },
         { "type": "deps",  "section": "Dependencies" },
+        { "type": "refactor", "section": "Code Refactoring", "hidden": true },
         { "type": "chore", "section": "Miscellaneous", "hidden": false },
         { "type": "docs",  "section": "Documentation", "hidden": true },
         { "type": "build", "section": "Build", "hidden": true },
