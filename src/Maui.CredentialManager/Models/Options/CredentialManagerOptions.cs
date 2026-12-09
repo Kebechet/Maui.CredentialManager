@@ -1,3 +1,5 @@
+using Maui.CredentialManager.Enums;
+
 namespace Maui.CredentialManager.Models.Options;
 
 /// <summary>

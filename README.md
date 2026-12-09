@@ -44,6 +44,9 @@ Only the options of the flows you use are needed: passwords need none, native Go
 ### Inject and use
 
 ```csharp
+@using Maui.CredentialManager.Enums
+@using Maui.CredentialManager.Models
+@using Maui.CredentialManager.Services
 @inject ICredentialManagerService CredentialManagerService
 
 // Save password
@@ -59,7 +62,8 @@ var ssoResult = await CredentialManagerService.ContinueWithSso(
     SsoProvider.PlatformDefault, nonce, cancellationToken);
 
 // Offer a returning user the account they used before
-var savedResult = await CredentialManagerService.GetSavedCredential(nonce, cancellationToken);
+var savedResult = await CredentialManagerService.GetSavedCredential(
+    AccountOffer.UsedInApp, nonce, cancellationToken);
 
 // The user signed in some other way
 await CredentialManagerService.ReportOtherSignIn(cancellationToken);
@@ -91,10 +95,17 @@ An ID token alone proves who the user is, so whoever gets hold of one can sign i
 3. The backend verifies the token and compares the claim with the hash of the value it got. A stolen token does not say
    what that value was.
 
-### Returning users
+### Returning and new users
 
-`GetSavedCredential` offers the account the user had in this app and shows nothing when there is none, so it can run as
-soon as a sign-in page opens.
+`GetSavedCredential` offers the user an account and shows nothing when there is none, so it can run as soon as a sign-in
+or sign-up page opens. `AccountOffer` says which accounts:
+
+| `AccountOffer` | For | Offers |
+|----------------|-----|--------|
+| `UsedInApp` | a sign-in page | the account the user had in this app |
+| `AllOnDevice` | a sign-up page | the same, and when there is none, every Google account on an Android device, so a new user signs up without typing anything. iOS has no such list and offers the same as `UsedInApp` |
+
+The account the user had in this app:
 
 - **Android** offers the saved passwords and the Google accounts that signed in to this app before. A single Google
   account signs in without a tap. Call `ClearCredentialState` when the user signs out, or it signs them straight back in.
@@ -108,6 +119,17 @@ soon as a sign-in page opens.
   | Google through `ContinueWithSso` | iOS asks whether the app may use accounts.google.com to sign in, then the browser opens on that account, where Google may ask to confirm it |
 
   After Sign in with Apple in the browser it offers nothing until one of the three is used again.
+
+`AllOnDevice` follows [Google's order](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation#use-other):
+the device's other Google accounts come only when no Google account has signed in to the app. A saved password stops
+them too, because the library offers it in the same first request. Google's bottom sheet never signs in without a tap, and
+a Google account new to the app also confirms Google's consent screen. It needs `GoogleServerClientId`, or the result is
+`NotConfigured`. Unlike the button flow of `ContinueWithSso`, it shows nothing when the device has no Google account.
+
+⚠️ On Android 13 and older, Google stops showing its sheet to the app for a while after the user has dismissed it a few
+times in a row (four times on Android 13). `GetSavedCredential` then returns `NoCredential` with nothing on screen, with
+either `AccountOffer`, and a sign-in in between does not end it. `ContinueWithSso` keeps working, so keep a sign-in
+button on the page.
 
 Call `ReportOtherSignIn` after a sign-in that did not go through `ICredentialManagerService`, such as your own Google
 sign-in, a passkey or a typed password. Otherwise iOS offers the account the user had before it.
@@ -125,7 +147,8 @@ prevent that, do this in this order:
    straight back in if step 1 failed. ⚠️ On iOS, step 1 does nothing after it.
 
 `RevokeGoogleAccess` shows nothing to the user, and Google asks for their consent again at the next sign-in. The user's
-other Android devices can offer the account for a while longer.
+other Android devices can offer the account for a while longer. `AllOnDevice` still lists it among the device's accounts,
+as it lists any account that never signed in, so picking it there signs up anew after Google's consent screen.
 
 - ⚠️ Google revokes the access of your whole Google Cloud project, so the project's other apps and websites lose it too.
 - On iOS it needs the refresh token of the Google sign-in. The library keeps that in the Keychain, on this device only,
@@ -137,7 +160,7 @@ other Android devices can offer the account for a while longer.
 ### Accessing platform-specific features
 
 `ICredentialManagerService` is the portable wrapper — it exposes only the cross-platform subset
-(save/get password, SSO, returning users, clear state) and returns DTOs. For the full native surface, inject the
+(save/get password, SSO, returning and new users, clear state) and returns DTOs. For the full native surface, inject the
 fully platform-dependent service inside a platform guard, in C# code (Razor does not support `#if` around `@inject`).
 These return native iOS/Android types:
 
@@ -261,6 +284,7 @@ ID tokens carry the App ID's bundle ID from the native sign-in and the Services 
 | Google Sign-In | Native (Credential Manager) or browser | Browser (code + PKCE) |
 | Apple Sign-In | Browser | Native (ASAuthorization) or browser |
 | Returning users | Credential Manager API | Keychain, native Apple or Google in the browser |
+| New users (`AllOnDevice`) | Google's bottom sheet with every Google account on the device | not available |
 | Clear credential state | ClearCredentialState API | deletes the Google refresh tokens |
 | Revoke Google access | Google Play services | Google's revocation endpoint |
 

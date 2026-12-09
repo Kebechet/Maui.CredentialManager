@@ -1,4 +1,4 @@
-namespace Maui.CredentialManager.Models;
+namespace Maui.CredentialManager.Enums;
 
 public enum SsoProvider
 {

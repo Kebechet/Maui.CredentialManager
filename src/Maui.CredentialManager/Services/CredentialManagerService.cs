@@ -1,3 +1,4 @@
+using Maui.CredentialManager.Enums;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 
@@ -14,13 +15,13 @@ public partial class CredentialManagerService : ICredentialManagerService
         CancellationToken cancellationToken);
 
     public Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
-        CancellationToken cancellationToken)
+        AccountOffer accountOffer, CancellationToken cancellationToken)
     {
-        return GetSavedCredential(null, cancellationToken);
+        return GetSavedCredential(accountOffer, null, cancellationToken);
     }
 
     public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
-        string? nonce, CancellationToken cancellationToken);
+        AccountOffer accountOffer, string? nonce, CancellationToken cancellationToken);
 
     public Task<CredentialManagerResultDto<CredentialDto>> ContinueWithSso(
         SsoProvider provider, CancellationToken cancellationToken)

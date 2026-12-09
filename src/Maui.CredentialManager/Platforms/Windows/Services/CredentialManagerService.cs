@@ -1,3 +1,4 @@
+using Maui.CredentialManager.Enums;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 
@@ -25,7 +26,7 @@ public partial class CredentialManagerService
     }
 
     public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(
-        string? nonce, CancellationToken cancellationToken)
+        AccountOffer accountOffer, string? nonce, CancellationToken cancellationToken)
     {
         return NotSupported<CredentialDto>();
     }

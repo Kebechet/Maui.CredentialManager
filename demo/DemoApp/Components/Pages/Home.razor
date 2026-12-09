@@ -1,5 +1,6 @@
 @page "/"
 @using Maui.CredentialManager.Services
+@using Maui.CredentialManager.Enums
 @using Maui.CredentialManager.Models
 @using Maui.CredentialManager.Models.Options
 @using System.Security.Cryptography
@@ -41,13 +42,16 @@
         </button>
     </div>
 
-    <!-- Returning user -->
+    <!-- Returning and new users -->
     <div class="section">
-        <div class="section-title"><span class="dot"></span> Returning User</div>
-        <button class="btn" disabled="@isLoading" @onclick="GetSavedCredential">
-            @if (isLoading && activeAction == "saved") { <span class="spinner"></span> }
-            Get Saved Credential
-        </button>
+        <div class="section-title"><span class="dot"></span> Returning and New Users</div>
+        @foreach (var accountOffer in Enum.GetValues<AccountOffer>())
+        {
+            <button class="btn" disabled="@isLoading" @key="accountOffer" @onclick="() => GetSavedCredential(accountOffer)">
+                @if (isLoading && activeAction == $"saved-{accountOffer}") { <span class="spinner"></span> }
+                Get Saved Credential (@accountOffer)
+            </button>
+        }
         <button class="btn" disabled="@isLoading" @onclick="() => ReportOtherSignIn(null)">
             @if (isLoading && activeAction == "other") { <span class="spinner"></span> }
             Report Other Sign-In
@@ -324,12 +328,12 @@
         });
     }
 
-    private async Task GetSavedCredential()
+    private async Task GetSavedCredential(AccountOffer accountOffer)
     {
-        await RunAction("saved", async ct =>
+        await RunAction($"saved-{accountOffer}", async ct =>
         {
             requestNonce = CreateNonce();
-            var result = await CredentialManager.GetSavedCredential(requestNonce, ct);
+            var result = await CredentialManager.GetSavedCredential(accountOffer, requestNonce, ct);
             resultCredential = result.Data;
             SetResult(result, "Saved credential retrieved");
         });

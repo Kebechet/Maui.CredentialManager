@@ -1,5 +1,6 @@
 using AuthenticationServices;
 using Foundation;
+using Maui.CredentialManager.Enums;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.iOS.Keychain;
@@ -49,7 +50,7 @@ public partial class CredentialManagerService
         return ReturnErrorsAsResult(() => ReadPasswordCredential(cancellationToken));
     }
 
-    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(string? nonce, CancellationToken cancellationToken)
+    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(AccountOffer accountOffer, string? nonce, CancellationToken cancellationToken)
     {
         return ReturnErrorsAsResult(async () =>
         {
@@ -161,8 +162,8 @@ public partial class CredentialManagerService
     }
 
     /// <summary>
-    /// <see cref="GetSavedCredential(string?, CancellationToken)"/> cannot offer an Apple sign-in made in the browser, so
-    /// after one it must not offer the account from before either.
+    /// <see cref="GetSavedCredential(AccountOffer, string?, CancellationToken)"/> cannot offer an Apple sign-in made in
+    /// the browser, so after one it must not offer the account from before either.
     /// </summary>
     private async Task<CredentialManagerResultDto<CredentialDto>> PerformAppleSignInInBrowser(string? nonce, CancellationToken cancellationToken)
     {

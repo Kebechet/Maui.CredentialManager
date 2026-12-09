@@ -3,6 +3,7 @@ using Android.Gms.Common.Apis;
 using AndroidX.Credentials;
 using AndroidX.Credentials.Exceptions;
 using Google.Android.Libraries.Identity.GoogleId;
+using Maui.CredentialManager.Enums;
 using Maui.CredentialManager.Models;
 using Maui.CredentialManager.Models.Options;
 using Maui.CredentialManager.Platforms.Android.Services;
@@ -41,13 +42,35 @@ public partial class CredentialManagerService
         return GetCredential(new GetCredentialOptionsDto { AreGoogleAccountsIncluded = false }, cancellationToken);
     }
 
-    public partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(string? nonce, CancellationToken cancellationToken)
+    public async partial Task<CredentialManagerResultDto<CredentialDto>> GetSavedCredential(AccountOffer accountOffer, string? nonce, CancellationToken cancellationToken)
     {
-        return GetCredential(
+        var usedInAppResult = await GetCredential(
             new GetCredentialOptionsDto
             {
                 OnlyAuthorizedAccounts = true,
                 IsCredentialAutoSelectEnabled = true,
+                GoogleNonce = nonce,
+                PreferImmediatelyAvailableCredentials = true
+            },
+            cancellationToken);
+        if (accountOffer == AccountOffer.UsedInApp ||
+            usedInAppResult.Error != CredentialManagerError.NoCredential)
+        {
+            return usedInAppResult;
+        }
+
+        if (string.IsNullOrEmpty(_options.GoogleServerClientId))
+        {
+            return Failure(CredentialManagerError.NotConfigured, "Offering the device's Google accounts requires GoogleServerClientId to be configured");
+        }
+
+        // Google's order: the authorized accounts first, every account only after NoCredentialException.
+        // https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation#use-other
+        // The saved passwords go with the first request, so a saved password also keeps the second one from running.
+        return await GetCredential(
+            new GetCredentialOptionsDto
+            {
+                ArePasswordsIncluded = false,
                 GoogleNonce = nonce,
                 PreferImmediatelyAvailableCredentials = true
             },
