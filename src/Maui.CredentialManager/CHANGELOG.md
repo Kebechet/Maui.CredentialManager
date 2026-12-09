@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.0.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.3.0...v2.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* the four enums are in the Maui.CredentialManager.Enums namespace. Add `using Maui.CredentialManager.Enums;` where they are used.
+* GetSavedCredential takes an AccountOffer as its first argument. Pass AccountOffer.UsedInApp to keep what 1.x offered.
+
+### Features
+
+* offer the device's Google accounts to sign up ([86c95d5](https://github.com/Kebechet/Maui.CredentialManager/commit/86c95d56b79b77bf5bed53374c4d40a370e45a89))
+
+
+### Bug Fixes
+
+* report a missing Google client ID from AllOnDevice ([0c49cc4](https://github.com/Kebechet/Maui.CredentialManager/commit/0c49cc4e997d3ff20667c44f4c07806386d465ca))
+
+
+### Code Refactoring
+
+* move the enums to Maui.CredentialManager.Enums ([13fd584](https://github.com/Kebechet/Maui.CredentialManager/commit/13fd584bcfbfc3c6fb86569a20cd4222b0f94549))
+
 ## [1.3.0](https://github.com/Kebechet/Maui.CredentialManager/compare/v1.2.0...v1.3.0) (2026-12-07)
 
 
