@@ -40,8 +40,10 @@ public interface ICredentialManagerService
     /// (<see cref="CredentialManagerError.NoCredential"/>), so it can run as soon as a sign-in or sign-up page opens.
     /// <para>Android offers the saved passwords and the Google accounts that signed in to this app; a single Google
     /// account signs in without a tap unless <see cref="ClearCredentialState"/> was called since. With
-    /// <see cref="AccountOffer.AllOnDevice"/> and none of those, it then offers every Google account on the device, and
-    /// the user taps one to sign up.</para>
+    /// <see cref="AccountOffer.AllOnDevice"/> and none of those, it then offers every Google account on the device: the
+    /// user picks one and, the first time, confirms Google's consent screen. Without
+    /// <see cref="Models.Options.CredentialManagerOptions.GoogleServerClientId"/> that step returns
+    /// <see cref="CredentialManagerError.NotConfigured"/>.</para>
     /// <para>iOS offers the last of the password stored by <see cref="CreatePasswordCredential"/>, the native Sign in with
     /// Apple and Google, whatever the <paramref name="accountOffer"/>. They survive reinstalling the app. Google opens in
     /// the browser, so iOS first asks the user whether the app may use accounts.google.com to sign in. After Sign in with
@@ -97,8 +99,10 @@ public interface ICredentialManagerService
 
     /// <summary>
     /// Takes back the access the user gave the app with Google sign-in, without showing any UI. Call it when they delete
-    /// their account: <see cref="GetSavedCredential(AccountOffer, string?, CancellationToken)"/> stops offering that
-    /// Google account, and Google asks for consent again at the next sign-in.
+    /// their account: <see cref="GetSavedCredential(AccountOffer, string?, CancellationToken)"/> with
+    /// <see cref="AccountOffer.UsedInApp"/> stops offering that Google account, and Google asks for consent again at the
+    /// next sign-in. <see cref="AccountOffer.AllOnDevice"/> still lists it among the device's accounts, behind that
+    /// consent.
     /// <para>Google revokes the access of the whole Google Cloud project, so the user's other devices and the project's
     /// other apps and websites lose it too.</para>
     /// <para>The result is <see cref="CredentialManagerError.NoCredential"/> when there is no access, but also when this

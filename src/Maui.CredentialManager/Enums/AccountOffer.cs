@@ -12,9 +12,10 @@ public enum AccountOffer
     UsedInApp,
 
     /// <summary>
-    /// The accounts of <see cref="UsedInApp"/>, and when there are none, every account on the device, so that a new
-    /// user signs up with one tap. For a sign-up page. Only Android has such a list, of its Google accounts; iOS offers
-    /// the same as <see cref="UsedInApp"/>.
+    /// The accounts of <see cref="UsedInApp"/>, and when there are none, every Google account on an Android device, so
+    /// that a new user signs up without typing anything. For a sign-up page. A saved password counts as an account of
+    /// <see cref="UsedInApp"/>, and a Google account new to the app also confirms Google's consent screen. iOS has no
+    /// list of the device's accounts and offers the same as <see cref="UsedInApp"/>.
     /// </summary>
     AllOnDevice
 }
