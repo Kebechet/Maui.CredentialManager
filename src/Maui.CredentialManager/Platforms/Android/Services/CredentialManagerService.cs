@@ -54,14 +54,19 @@ public partial class CredentialManagerService
             },
             cancellationToken);
         if (accountOffer == AccountOffer.UsedInApp ||
-            usedInAppResult.Error != CredentialManagerError.NoCredential ||
-            string.IsNullOrEmpty(_options.GoogleServerClientId))
+            usedInAppResult.Error != CredentialManagerError.NoCredential)
         {
             return usedInAppResult;
         }
 
-        // Google's order for sign-up: the other accounts only once no account of this app and no password was found.
-        //https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation#use-other
+        if (string.IsNullOrEmpty(_options.GoogleServerClientId))
+        {
+            return Failure(CredentialManagerError.NotConfigured, "Offering the device's Google accounts requires GoogleServerClientId to be configured");
+        }
+
+        // Google's order: the authorized accounts first, every account only after NoCredentialException.
+        // https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation#use-other
+        // The saved passwords go with the first request, so a saved password also keeps the second one from running.
         return await GetCredential(
             new GetCredentialOptionsDto
             {
